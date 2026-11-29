@@ -1,6 +1,6 @@
 # Plan: CZ-101 Control Fidelity Verification
 
-> Status: **step 1 done** (audit below).
+> Status: **steps 1-2 done** (audit above; spec table implemented in tests).
 > Starting point: `main` @ `8126269`, clean tree, 26/26 tests green in `build-make`.
 
 ## Step 1 — Audit results (hardware spec vs plugin)
@@ -87,11 +87,19 @@ rate curve is exponential with 99 = fastest, matching the manual's
 1. ~~**Audit parameter definitions against hardware spec.**~~ **DONE** — see
    "Step 1 — Audit results" above.
 
-2. **Write the spec table as code.**
-   Add a `constexpr` spec table (id -> {min, max, default}) in
-   `tests/plugin_tests.cpp` (or a new `tests/ControlSpec.h` if it grows).
-   One TEST_CASE iterates all 24 parameter IDs and asserts min/max/default
-   against the table.
+2. ~~**Write the spec table as code.**~~ **DONE** — implemented as
+   `constexpr ControlSpecEntry controlSpec[]` in `tests/plugin_tests.cpp`
+   with one `ControlSpecEntry` per parameter: {id, min, max, default,
+   provenance}. Provenance codes: `hw` (matches the manual), `ext` (plugin
+   extension), `flagged`/`simplified` (deviation, documented in the audit
+   above). TEST_CASE `control_spec_matches_the_cz101_hardware_audit`
+   asserts, for every id: table completeness (covers all `numParams`
+   exactly once), `Parameters::min/max/default` == spec, the live APVTS
+   range (start/end/interval 1 for ints, choice count for choices), and
+   `getDefaultValue()` == spec default. Suite is 27/27 green.
+   The four "flagged" rows are asserted at their CURRENT plugin ranges;
+   when a deviation gets fixed (or a decision lands), update the row and
+   the audit doc together.
 
 3. **Verify response curves, not just endpoints.**
    For envelope/vibrato parameters assert mid-range behaviour, e.g.:
@@ -109,11 +117,11 @@ rate curve is exponential with 99 = fastest, matching the manual's
 
 ## Acceptance criteria
 
-- [ ] Spec table covers all 24 parameter IDs with hardware-sourced ranges.
-- [ ] One TEST_CASE asserts every ID's min/max/default against that table.
-- [ ] Curve tests cover at least DCW, DCA env, vibrato rate/depth/delay.
-- [ ] Full suite green (existing 26 + new spec/curve tests).
-- [ ] Deviations from hardware documented in `docs/REPO_STATE.md`.
+- [x] Spec table covers all 28 parameters (24 strips + chorus + output) with the audited CZ-101 provenance (step 1).
+- [x] One TEST_CASE asserts every id's min/max/default + live APVTS range/choices/defaults against the table (`control_spec_matches_the_cz101_hardware_audit`).
+- [ ] Curve tests cover at least DCW, DCA env, vibrato rate/depth/delay. (step 3)
+- [x] Full suite green — 27/27 (26 existing + the new spec test).
+- [ ] Deviations documented in `docs/REPO_STATE.md` (step 4; the audit itself lives in this doc).
 
 ## Build / test commands
 

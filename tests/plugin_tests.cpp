@@ -108,6 +108,102 @@ TEST_CASE (choice_parameters_expose_the_instrument_labels)
     CHECK (cz101::Parameters::valueText (cz101::pid::modLevel, 0) == "OFF");
 }
 
+// ---- Control fidelity spec (docs/PLAN_CONTROL_FIDELITY.md, step 2) ------------
+
+namespace
+{
+/** The audited control spec: every plugin parameter's range and default, with
+    its provenance from the CZ-101 Operation Manual audit (step 1 in
+    docs/PLAN_CONTROL_FIDELITY.md). A range change must update this table (and
+    the audit doc) deliberately, so the test forces a conscious decision.
+
+    provenance codes: "hw" = matches the manual's printed range and meaning;
+    "ext" = plugin extension without a CZ-101 counterpart; anything longer
+    documents the intentional deviation (also listed under "Flagged"). */
+struct ControlSpecEntry
+{
+    int id;
+    int min;
+    int max;
+    int def;
+    const char* provenance;
+};
+
+constexpr ControlSpecEntry controlSpec[] =
+{
+    { cz101::pid::line1Wave,    0,   2,  0, "simplified: hw WAVE FORM has 8 firsts x window second" },
+    { cz101::pid::line1Level,   0,  99, 99, "ext: hw sets line level via its 8-step DCA env" },
+    { cz101::pid::line2Wave,    0,   1,  1, "simplified: hw has the same 8 waveforms as line 1" },
+    { cz101::pid::line2Level,   0,  99, 99, "ext" },
+    { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
+    { cz101::pid::dcaAttack,    0,  99,  0, "hw: DCA env RATE (99 = near-vertical = fastest)" },
+    { cz101::pid::dcaDecay,     0,  99, 30, "hw" },
+    { cz101::pid::dcaSustain,   0,  99, 60, "hw: env LEVEL 0-99" },
+    { cz101::pid::dcaRelease,   0,  99, 40, "hw" },
+    { cz101::pid::dcwValue,     0,  99, 99, "hw: DCW level (99 = selected wave, 0 = pure sine)" },
+    { cz101::pid::dcwAttack,    0,  99,  0, "hw: DCW env RATE" },
+    { cz101::pid::dcwDecay,     0,  99, 60, "hw" },
+    { cz101::pid::dcwSustain,   0,  99, 20, "hw: env LEVEL" },
+    { cz101::pid::dcwRelease,   0,  99, 40, "hw" },
+    { cz101::pid::dcwKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW WAVE RANGE is 0-9 (unsigned)" },
+    { cz101::pid::dcwEnd,       0,  99,  0, "hw: DCW env end level" },
+    { cz101::pid::dcaKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW AMP RANGE is 0-9 (unsigned)" },
+    { cz101::pid::dcaVelocity,  0,   3,  1, "ext: CZ-101 has no velocity (CZ-1 touch response)" },
+    { cz101::pid::vibrato,      0,  99,  0, "flagged: hw has separate RATE 0-99 and DEPTH 0-99" },
+    { cz101::pid::vibratoDelay, 0,  99, 30, "hw: VIBRATO DELAY 0-99" },
+    { cz101::pid::vibratoWave,  0,   1,  0, "flagged: hw WAVE = 1-4 (tri, sqr, saw up, saw down)" },
+    { cz101::pid::pitchEnv,     0,  99,  0, "flagged: hw DCO env LEVEL (66 = +1 octave)" },
+    { cz101::pid::pitchEnvDir,  0,   1,  0, "approximation of the hw envelope level sign" },
+    { cz101::pid::modLevel,     0,  99,  0, "ext: hw RING MODULATION is on/off per line" },
+    { cz101::pid::noiseLevel,   0,  99,  0, "ext: hw NOISE is on/off per line" },
+    { cz101::pid::detune,       0,  99, 50, "simplified: hw detune is +/- OCT 0-3 + NOTE 0-11 + FINE 0-60" },
+    { cz101::pid::chorus,       0,  99, 40, "ext: no chorus on the CZ-101" },
+    { cz101::pid::outputLevel,  0, 100, 80, "ext: hw volume is a physical knob, not patch data" },
+};
+} // namespace
+
+TEST_CASE (control_spec_matches_the_cz101_hardware_audit)
+{
+    cz101::CZ101Processor proc;
+    auto& state = apvts (proc);
+
+    // Every parameter is audited exactly once.
+    CHECK (sizeof (controlSpec) / sizeof (controlSpec[0]) == (size_t) cz101::pid::numParams);
+
+    for (const auto& spec : controlSpec)
+    {
+        CHECK (cz101::Parameters::minValue (spec.id) == spec.min);
+        CHECK (cz101::Parameters::maxValue (spec.id) == spec.max);
+        CHECK (cz101::Parameters::defaultValue (spec.id) == spec.def);
+
+        auto* param = state.getParameter (cz101::Parameters::paramId (spec.id));
+
+        if (param == nullptr) { CHECK (param != nullptr); continue; }
+
+        // Integer parameters must step in whole units across exactly the
+        // audited range (the instrument's "every step is meaningful" rule);
+        // choice parameters expose exactly max-min+1 choices.
+        if (auto* asInt = dynamic_cast<juce::AudioParameterInt*> (param))
+        {
+            const auto& range = asInt->getNormalisableRange();
+            CHECK (range.start == (float) spec.min);
+            CHECK (range.end == (float) spec.max);
+            CHECK (range.interval == 1.0f);
+        }
+        else if (auto* asChoice = dynamic_cast<juce::AudioParameterChoice*> (param))
+        {
+            CHECK (asChoice->choices.size() == spec.max - spec.min + 1);
+        }
+        else
+        {
+            CHECK (false); // parameter type outside the audited int/choice set
+        }
+
+        CHECK_NEAR (param->getDefaultValue(),
+                    param->convertTo0to1 ((float) spec.def), 1.0e-6f);
+    }
+}
+
 // ---- Patch / program round-trips ---------------------------------------------
 
 TEST_CASE (patch_survives_a_round_trip_through_the_state)
