@@ -3,6 +3,7 @@
 #include "Parameters.h"
 #include "PluginProcessor.h"
 #include "PresetManager.h"
+#include "dsp/Voice.h"
 #include "ui/Controls.h"
 #include "ui/LegendButton.h"
 
@@ -136,15 +137,15 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::line2Wave,    0,   1,  1, "simplified: hw has the same 8 waveforms as line 1" },
     { cz101::pid::line2Level,   0,  99, 99, "ext" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
-    { cz101::pid::dcaAttack,    0,  99,  0, "hw: DCA env RATE (99 = near-vertical = fastest)" },
-    { cz101::pid::dcaDecay,     0,  99, 30, "hw" },
+    { cz101::pid::dcaAttack,    0,  99, 99, "hw: DCA env RATE (99 = near vertical = fastest)" },
+    { cz101::pid::dcaDecay,     0,  99, 69, "hw" },
     { cz101::pid::dcaSustain,   0,  99, 60, "hw: env LEVEL 0-99" },
-    { cz101::pid::dcaRelease,   0,  99, 40, "hw" },
+    { cz101::pid::dcaRelease,   0,  99, 59, "hw" },
     { cz101::pid::dcwValue,     0,  99, 99, "hw: DCW level (99 = selected wave, 0 = pure sine)" },
-    { cz101::pid::dcwAttack,    0,  99,  0, "hw: DCW env RATE" },
-    { cz101::pid::dcwDecay,     0,  99, 60, "hw" },
+    { cz101::pid::dcwAttack,    0,  99, 99, "hw: DCW env RATE" },
+    { cz101::pid::dcwDecay,     0,  99, 39, "hw" },
     { cz101::pid::dcwSustain,   0,  99, 20, "hw: env LEVEL" },
-    { cz101::pid::dcwRelease,   0,  99, 40, "hw" },
+    { cz101::pid::dcwRelease,   0,  99, 59, "hw" },
     { cz101::pid::dcwKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW WAVE RANGE is 0-9 (unsigned)" },
     { cz101::pid::dcwEnd,       0,  99,  0, "hw: DCW env end level" },
     { cz101::pid::dcaKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW AMP RANGE is 0-9 (unsigned)" },
@@ -606,4 +607,201 @@ TEST_CASE (init_and_panic_buttons_do_their_jobs)
     midi.clear();
     fx.processor.processBlock (buffer, midi);
     CHECK (fx.processor.getEngineStatus().heldNotes == 0);
+}
+
+// ---- Response curves (docs/PLAN_CONTROL_FIDELITY.md step 3) -------------------
+
+namespace
+{
+/** Goertzel magnitude^2 of one harmonic of `fundamentalHz` in the block. */
+double goertzelPower (const std::vector<float>& samples, double fundamentalHz,
+                      double sampleRate, int harmonic)
+{
+    const double w = 6.283185307179586 * (double) harmonic * fundamentalHz / sampleRate;
+    const double coeff = 2.0 * std::cos (w);
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0;
+
+    for (auto v : samples)
+    {
+        s0 = (double) v + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+
+    return s1 * s1 + s2 * s2 - coeff * s1 * s2;
+}
+} // namespace
+
+TEST_CASE (envelope_rate_curve_is_exponential_with_99_fastest)
+{
+    using G = cz101::EnvelopeGenerator;
+
+    // 0 = the slow end (the manual's flat slope), 99 = the fast end.
+    CHECK_NEAR (G::secondsForTime (0.0f, 0.0008, 4.0), 4.0, 1.0e-9);
+    CHECK_NEAR (G::secondsForTime (99.0f, 0.0008, 4.0), 0.0008, 1.0e-9);
+
+    // Exponential in between: the middle of the range is the geometric mean.
+    CHECK_NEAR (G::secondsForTime (49.5f, 0.0008, 4.0), std::sqrt (0.0008 * 4.0), 1.0e-9);
+
+    // Strictly monotonic across the whole range.
+    double last = 1.0e9;
+
+    for (int t = 0; t <= 99; t += 3)
+    {
+        const double seconds = G::secondsForTime ((float) t, 0.004, 1.2);
+        CHECK (seconds < last);
+        last = seconds;
+    }
+
+    // Behavioural: a fastest (99) attack lands on the peak at once, a slowest
+    // (0) attack is still barely off the floor after 100 ms.
+    G fast, slow;
+    fast.setSampleRate (48000.0);
+    slow.setSampleRate (48000.0);
+    fast.start();
+    slow.start();
+
+    for (int i = 0; i < 4800; ++i)
+    {
+        fast.process (99.0f, 0.0f, 99.0f);
+        slow.process (0.0f, 0.0f, 99.0f);
+    }
+
+    CHECK (fast.getValue() > 0.5f);
+    CHECK (slow.getValue() < 0.05f);
+}
+
+TEST_CASE (dcw_amount_shapes_the_timbre_monotonically)
+{
+    using POD = cz101::PhaseDistortionOscillator;
+
+    // The DCW amount bends the read phase of the shared table. Rendering the
+    // saw shape at four amounts, the energy in harmonics 2-6 relative to the
+    // fundamental must rise monotonically: 0 is the pure-ish core (the manual:
+    // DCW level 0 = sine), 99 the fully bent wave.
+    const float amounts[] = { 0.0f, 33.0f, 66.0f, 99.0f };
+    double fractions[4] = { 0.0, 0.0, 0.0, 0.0 };
+
+    for (int a = 0; a < 4; ++a)
+    {
+        POD osc;
+        osc.reset (0.0);
+        osc.setSmoothing (150.0, 48000.0);
+        std::vector<float> samples;
+        samples.reserve (16384);
+
+        for (int i = 0; i < 16384; ++i)
+            samples.push_back (osc.process (220.0, amounts[a], POD::Wave::Saw, 1.0f, 48000.0));
+
+        const double fundamental = goertzelPower (samples, 220.0, 48000.0, 1);
+        double harmonics = 0.0;
+
+        for (int k = 2; k <= 6; ++k)
+            harmonics += goertzelPower (samples, 220.0, 48000.0, k);
+
+        fractions[a] = harmonics / (fundamental + 1.0e-12);
+    }
+
+    CHECK (fractions[0] < fractions[1]);
+    CHECK (fractions[1] < fractions[2]);
+    CHECK (fractions[2] < fractions[3]);
+    CHECK (fractions[0] < 0.05);                       // 0 is the pure-ish core
+    CHECK (fractions[3] > 4.0 * fractions[0] + 0.2);   // 99 is far richer
+}
+
+TEST_CASE (vibrato_rate_delay_and_depth_follow_the_audited_mapping)
+{
+    // Rate curve: exponential between 0.9 Hz and 15 Hz over 0-99.
+    CHECK_NEAR (cz101::Lfo::rateHz (0), 0.9, 1.0e-9);
+    CHECK_NEAR (cz101::Lfo::rateHz (99), 15.0, 1.0e-9);
+
+    double last = 0.0;
+
+    for (int r = 0; r <= 99; r += 5)
+    {
+        const double hz = cz101::Lfo::rateHz (r);
+        CHECK (hz > last);   // larger value = faster cycle (as on the instrument)
+        last = hz;
+    }
+
+    // Delay curve: parabolic, 0 s at delay 0 and 4 s at delay 99.
+    CHECK_NEAR (cz101::Lfo::delaySeconds (0), 0.0, 1.0e-9);
+    CHECK_NEAR (cz101::Lfo::delaySeconds (99), 4.0, 1.0e-9);
+
+    // The LFO itself peaks at +/- 1, so depth 99 (x 0.5/99 in Voice) gives a
+    // peak pitch deviation of half a semitone.
+    cz101::Lfo lfo;
+    lfo.setSampleRate (48000.0);
+    lfo.reset();
+
+    double peak = 0.0;
+
+    for (int i = 0; i < 96000; ++i)
+        peak = std::max ((double) std::abs (lfo.next (0)), peak);
+
+    CHECK (peak > 0.95);
+    CHECK_NEAR (peak * 99.0 * (0.5 / 99.0), 0.5, 0.05);
+
+    // Delay behaviour: silent through the whole 4 s delay window with delay
+    // 99, then running at full depth once the fade-in has completed.
+    lfo.reset();
+    bool stayedSilent = true;
+
+    for (int i = 0; i < 144000; ++i)   // 3 s: still inside the 4 s window
+        if (std::abs (lfo.next (99)) > 0.01f) { stayedSilent = false; break; }
+
+    CHECK (stayedSilent);
+
+    bool reachedFullDepth = false;
+
+    for (int i = 0; i < 144000; ++i)   // 3 s more: fade-in done by 6 s
+        if (std::abs (lfo.next (99)) > 0.9f) { reachedFullDepth = true; break; }
+
+    CHECK (reachedFullDepth);
+}
+
+TEST_CASE (dca_key_follow_rolls_off_high_notes)
+{
+    // Fresh processor per configuration; the only difference is the DCA key
+    // follow amount (defaults otherwise: full sustain while held).
+    auto heldRms = [] (int keyFollow, int note)
+    {
+        cz101::CZ101Processor proc;
+        Patch patch;
+        patch.dcaKeyFollow = keyFollow;
+        cz101::Parameters::applyPatch (apvts (proc), patch);
+        proc.keyboard().noteOn (1, note, 0.9f);
+
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+
+        for (int i = 0; i < 16; ++i)   // let the master smoother settle
+        {
+            buffer.clear();
+            midi.clear();
+            proc.processBlock (buffer, midi);
+        }
+
+        double sum = 0.0;
+
+        for (int i = 0; i < 16; ++i)
+        {
+            buffer.clear();
+            midi.clear();
+            proc.processBlock (buffer, midi);
+            sum += rms (buffer.getReadPointer (0), buffer.getNumSamples());
+        }
+
+        return sum;
+    };
+
+    const double flatLow  = heldRms (0, 36);
+    const double flatHigh = heldRms (0, 84);
+    const double kfLow    = heldRms (-3, 36);
+    const double kfHigh   = heldRms (-3, 84);
+
+    CHECK (flatLow > 0.05);
+    CHECK (flatHigh > 0.8 * flatLow);   // key follow 0: no pitch dependence
+    CHECK (kfLow > 0.05);
+    CHECK (kfHigh < 0.6 * kfLow);       // key follow -3: quieter up top
 }

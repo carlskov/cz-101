@@ -74,8 +74,9 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
     // DCA key follow: shifts the level with the note (negative = quieter up top).
     gain *= std::clamp (1.0f + keyFollowOffset (patch.dcaKeyFollow, note) * 0.6f, 0.1f, 1.0f);
 
-    // Higher notes decay a little faster, as on the instrument.
-    dca.setKeyScaling (std::pow (2.0, (double) (note - 60) / 36.0));
+    // Higher notes decay a little faster, as on the instrument (the scale is
+    // a duration multiplier, so it shrinks as the note rises).
+    dca.setKeyScaling (std::pow (2.0, (double) (60 - note) / 36.0));
     dca.setAttackPeakFraction (1.0f);
     dca.start();
 

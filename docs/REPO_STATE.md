@@ -102,3 +102,27 @@ Choice parameters (3-way/2-way) become switch-like bars. The chorus/output
 KnobStrips keep their standard red tracks. Tests updated: the per-value
 sweep now drives every strip's slider in both directions (UI -> parameter at
 every step, parameter -> UI at min/mid/max-1/top).
+
+## Control fidelity (verified against the CZ-101 manual)
+
+All 28 parameters were audited against the CZ-101 Operation Manual
+(`docs/PLAN_CONTROL_FIDELITY.md` holds the audit; `tests/plugin_tests.cpp`
+holds the spec table that pins it). Two response-curve bugs were found by the
+new curve tests and fixed:
+
+- **Envelope rate direction inverted**: the plugin treated rate 0 as fastest,
+  99 as slowest — hardware is the opposite (rate is a slope angle: 00 = flat,
+  99 = near vertical = fastest). `secondsForTime` now matches the manual, and
+  every envelope rate value in the factory programs + defaults was flipped
+  v -> 99-v, which preserves each time exactly (exponential curve identity).
+- **DCA key scaling inverted**: envelope durations grew with pitch; the manual
+  has key follow shortening envelopes as notes rise. Now scaled by (60 - note).
+
+Intentional deviations (asserted by the spec test, decide-before-change):
+waves 3+2 vs the hardware's 8 x window matrix; detune as a +/-100 cent fine
+knob vs OCT/NOTE/FINE; vibrato rate+depth conflated in one parameter; vibrato
+wave 2 vs 4 choices; pitch env as a one-shot sweep vs the DCO envelope level
+(66 = +1 octave); plus plugin extensions without a CZ-101 counterpart
+(resonance switch, per-line levels, DCA velocity, continuous ring/noise
+depth, chorus, output). Suite: 31/31.
+

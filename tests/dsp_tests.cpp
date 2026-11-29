@@ -122,12 +122,12 @@ TEST_CASE (envelope_attack_decay_sustain_release)
     const int attackSamples = (int) (cz101::EnvelopeGenerator::secondsForTime (10.0f, 0.0008, 4.0) * sr);
 
     for (int i = 0; i < attackSamples; ++i)
-        peak = std::max (peak, eg.process (10.0f, 20.0f, 50.0f));
+        peak = std::max (peak, eg.process (10.0f, 37.0f, 50.0f));
 
     CHECK_NEAR (peak, 1.0, 0.01);
 
     for (int i = 0; i < (int) (1.0 * sr); ++i)
-        eg.process (10.0f, 20.0f, 50.0f);
+        eg.process (10.0f, 37.0f, 50.0f);
 
     CHECK_NEAR (eg.getValue(), 0.5, 0.02);
     CHECK (eg.getStage() == cz101::EnvelopeGenerator::Stage::Sustain);
@@ -148,12 +148,13 @@ TEST_CASE (envelope_attack_decay_sustain_release)
 
 TEST_CASE (envelope_times_are_monotonic)
 {
-    double previous = 0.0;
+    // Rate values are slope angles: larger value = steeper = shorter time.
+    double previous = 1.0e9;
 
     for (int t = 0; t <= 99; ++t)
     {
         const double seconds = cz101::EnvelopeGenerator::secondsForTime ((float) t, 0.0008, 4.0);
-        CHECK (seconds >= previous);
+        CHECK (seconds <= previous);
         previous = seconds;
     }
 }
@@ -192,7 +193,7 @@ TEST_CASE (engine_note_sounds_and_releases_to_silence)
     cz101::SynthEngine engine;
     engine.prepare (sr);
     cz101::Patch p;
-    p.dcaAttack = 0; p.dcaDecay = 10; p.dcaSustain = 0; p.dcaRelease = 0;
+    p.dcaAttack = 99; p.dcaDecay = 99; p.dcaSustain = 0; p.dcaRelease = 99;
     engine.setPatch (p);
     engine.setMasterLevel (0.6f);
 
@@ -233,7 +234,7 @@ TEST_CASE (engine_note_off_stops_the_voice)
     cz101::SynthEngine engine;
     engine.prepare (sr);
     cz101::Patch p;
-    p.dcaRelease = 0;
+    p.dcaRelease = 99;   // fastest release (rate 99 = near vertical)
     engine.setPatch (p);
     engine.noteOn (64, 1.0f);
 

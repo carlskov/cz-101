@@ -20,8 +20,11 @@ public:
 
     static double secondsForTime (float time, double minSeconds, double maxSeconds) noexcept
     {
+        // CZ-101 rate values are slope angles, not times: 0 = flat (slowest),
+        // 99 = near vertical (fastest), per the operation manual. The duration
+        // is exponential in between.
         const double t = std::clamp ((double) time, 0.0, 99.0) / 99.0;
-        return minSeconds * std::pow (maxSeconds / minSeconds, t);
+        return maxSeconds * std::pow (minSeconds / maxSeconds, t);
     }
 
     void setSampleRate (double sr) noexcept { sampleRate = sr; }

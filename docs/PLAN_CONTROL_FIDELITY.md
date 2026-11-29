@@ -1,6 +1,6 @@
 # Plan: CZ-101 Control Fidelity Verification
 
-> Status: **steps 1-2 done** (audit above; spec table implemented in tests).
+> Status: **steps 1-3 done, step 4 (documentation) done** — see "Fidelity fixes" below.
 > Starting point: `main` @ `8126269`, clean tree, 26/26 tests green in `build-make`.
 
 ## Step 1 — Audit results (hardware spec vs plugin)
@@ -60,7 +60,7 @@ windows.
 Not modeled (out of scope for the single-patch plugin): OCTAVE per tone
 (-1/0/+1), LINE SELECT, PORTAMENTO TIME, TONE MIX, BEND RANGE.
 
-### Flagged for a decision (affects Step 2/3 tests)
+### Flagged for a decision (affects step 3 and any future fidelity fix)
 
 1. **Vibrato conflation**: one `vibrato` value drives both LFO rate
    (`vibrato.setRate`) and depth (x 0.5/99 semitones). Fix = add a separate
@@ -82,6 +82,33 @@ Sustain/Release, vibratoDelay: all 0-99 with hardware semantics; envelope
 rate curve is exponential with 99 = fastest, matching the manual's
 "99 = near vertical slope".
 
+### Fidelity fixes applied during step 3 (curve tests caught real bugs)
+
+1. **Envelope rate direction was inverted.** The plugin mapped rate value 0 to
+   the shortest time and 99 to the longest — the CZ-101 manual is unambiguous:
+   RATE is a slope angle, 00 = flat (slowest), 99 = near vertical (fastest).
+   `EnvelopeGenerator::secondsForTime` now maps 99 -> minSeconds and 0 ->
+   maxSeconds.
+2. **Factory programs + defaults re-tuned time-exactly.** Every envelope rate
+   value was flipped v -> 99-v (the exponential curve satisfies
+   seconds_new(99-v) == seconds_old(v) exactly), so all 19 programs sound
+   identical to before, under hardware semantics. Defaults in `Patch.h` and
+   `Parameters.cpp` flipped the same way.
+3. **DCA key scaling direction was inverted.** The envelope duration scale
+   multiplied durations as the note rose — the manual says key follow
+   *shortens* the envelope the higher the note. `Voice::start` now scales
+   with (60 - note).
+
+### Still flagged (open decisions, asserted at current behaviour by the spec test)
+
+1. Vibrato rate/depth conflation (single `vibrato` parameter; hardware has
+   separate RATE and DEPTH, both 0-99).
+2. Vibrato wave 2 vs hardware 1-4 (missing saw up/down).
+3. Key follow -3..+3 signed vs hardware 0-9 unsigned (plugin's -3 = hardware's
+   sine-ward direction; +3 is the plugin's inverted variant).
+4. Pitch env: one-shot sweep, fixed +/-24 semitone depth, speed value (vs
+   hardware DCO env LEVEL with 66 = +1 octave).
+
 ## Steps
 
 1. ~~**Audit parameter definitions against hardware spec.**~~ **DONE** — see
@@ -101,27 +128,32 @@ rate curve is exponential with 99 = fastest, matching the manual's
    when a deviation gets fixed (or a decision lands), update the row and
    the audit doc together.
 
-3. **Verify response curves, not just endpoints.**
-   For envelope/vibrato parameters assert mid-range behaviour, e.g.:
-   - DCW value 50 is perceptually between 0 and 99 (monotonic, non-clamped).
-   - Key follow -9/+9 produce symmetric, opposite pitch deviation from C4.
-   - Vibrato depth 0 produces no modulation; depth 99 produces the documented
-     maximum (per service manual, in cents if stated).
+3. ~~**Verify response curves, not just endpoints.**~~ **DONE** — four new
+   TEST_CASEs in `tests/plugin_tests.cpp`:
+   `envelope_rate_curve_is_exponential_with_99_fastest` (endpoints, geometric
+   midpoint, strict monotonic decrease, behavioural fast/slow attack),
+   `dcw_amount_shapes_the_timbre_monotonically` (Goertzel harmonic energy
+   rises monotonically across DCW 0/33/66/99; 0 = pure-ish core),
+   `vibrato_rate_delay_and_depth_follow_the_audited_mapping` (rate curve
+   0.9->15 Hz increasing, delay curve 0->4 s, LFO peak = +/-1 => depth 99 =
+   +/-50 cents, delay window silent then full depth),
+   `dca_key_follow_rolls_off_high_notes` (engine-level RMS: flat at kf 0,
+   high notes quieter at kf -3). They caught the envelope-rate inversion and
+   the key-scaling inversion — both fixed (see "Fidelity fixes").
+   The pre-existing `envelope_times_are_monotonic` and engine release tests
+   in `tests/dsp_tests.cpp` were updated to the hardware direction.
 
-4. **Run, fix, document.**
-   - `cmake --build build-make -j8 && ./build-make/tests/cz101_tests`
-   - Fix any parameter whose code range disagrees with the spec table (decide
-     per-case: code bug vs. spec-table typo).
-   - Append a "control fidelity verified" section to `docs/REPO_STATE.md`
-     listing any intentional deviations from hardware.
+4. ~~**Run, fix, document.**~~ **DONE** — suite is 31/31 green; the two curve
+   inversions found were fixed (above); deviations live in
+   `docs/REPO_STATE.md` under "Control fidelity".
 
 ## Acceptance criteria
 
 - [x] Spec table covers all 28 parameters (24 strips + chorus + output) with the audited CZ-101 provenance (step 1).
 - [x] One TEST_CASE asserts every id's min/max/default + live APVTS range/choices/defaults against the table (`control_spec_matches_the_cz101_hardware_audit`).
-- [ ] Curve tests cover at least DCW, DCA env, vibrato rate/depth/delay. (step 3)
-- [x] Full suite green — 27/27 (26 existing + the new spec test).
-- [ ] Deviations documented in `docs/REPO_STATE.md` (step 4; the audit itself lives in this doc).
+- [x] Curve tests cover DCW, DCA env rate, vibrato rate/depth/delay, key follow (step 3).
+- [x] Full suite green — 31/31 (26 original + spec test + 4 curve tests, DSP tests updated).
+- [x] Deviations documented in `docs/REPO_STATE.md` (step 4; the audit itself lives in this doc).
 
 ## Build / test commands
 

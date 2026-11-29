@@ -25,14 +25,14 @@ struct Patch
     Line line2 { 1, 99, 0 };
     bool resonance = false;
 
-    // DCA (volume) envelope
-    int dcaAttack = 0, dcaDecay = 30, dcaSustain = 60, dcaRelease = 40;
+    // DCA (volume) envelope. Rate values are CZ slope angles: 99 = fastest.
+    int dcaAttack = 99, dcaDecay = 69, dcaSustain = 60, dcaRelease = 59;
     int dcaKeyFollow = 0;   // -3..+3
     int dcaVelocity = 1;    // 0..3
 
-    // DCW (timbre) envelope
+    // DCW (timbre) envelope. Rate values are CZ slope angles: 99 = fastest.
     int dcwValue = 99;      // initial phase distortion
-    int dcwAttack = 0, dcwDecay = 60, dcwSustain = 20, dcwRelease = 40;
+    int dcwAttack = 99, dcwDecay = 39, dcwSustain = 20, dcwRelease = 59;
     int dcwKeyFollow = 0;   // -3..+3
     int dcwEnd = 0;         // 0..99 level the DCW envelope settles on
 
