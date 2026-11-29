@@ -23,7 +23,7 @@ enum
     dcaAttack, dcaDecay, dcaSustain, dcaRelease,
     dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwKeyFollow, dcwEnd,
     dcaKeyFollow, dcaVelocity,
-    vibrato, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir,
+    vibrato, vibratoRate, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir,
     modLevel, noiseLevel, detune,
     chorus, outputLevel,
 

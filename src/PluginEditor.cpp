@@ -93,8 +93,9 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
         panelEnvelope.addAndMakeVisible (*envelopeStrips[i]);
     }
 
-    const std::array<int, 6> modIds { pid::vibrato, pid::vibratoDelay, pid::vibratoWave,
-                                      pid::pitchEnv, pid::modLevel, pid::noiseLevel };
+    const std::array<int, 9> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
+                                      pid::vibratoWave, pid::pitchEnv, pid::pitchEnvDir,
+                                      pid::modLevel, pid::noiseLevel, pid::detune };
 
     for (size_t i = 0; i < modStrips.size(); ++i)
     {

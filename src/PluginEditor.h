@@ -41,7 +41,7 @@ private:
     std::array<std::unique_ptr<ParameterStrip>, 6> envelopeStrips;
 
     SectionPanel panelMod { "3   VIBRATO  /  MOD  /  TUNE" };
-    std::array<std::unique_ptr<ParameterStrip>, 6> modStrips;
+    std::array<std::unique_ptr<ParameterStrip>, 9> modStrips;
 
     juce::MidiKeyboardComponent keyboard;
     KnobStrip chorusStrip { proc.parameters(), pid::chorus, "Chorus" };

@@ -99,13 +99,20 @@ rate curve is exponential with 99 = fastest, matching the manual's
    *shortens* the envelope the higher the note. `Voice::start` now scales
    with (60 - note).
 
-### Still flagged (open decisions, asserted at current behaviour by the spec test)
+### Resolved (vibrato split, wave choices, key follow)
 
-1. Vibrato rate/depth conflation (single `vibrato` parameter; hardware has
-   separate RATE and DEPTH, both 0-99).
-2. Vibrato wave 2 vs hardware 1-4 (missing saw up/down).
-3. Key follow -3..+3 signed vs hardware 0-9 unsigned (plugin's -3 = hardware's
-   sine-ward direction; +3 is the plugin's inverted variant).
+1. **Vibrato rate/depth split**: new VIBRATO RATE parameter (0-99, exponential
+   0.9-15 Hz); `vibrato` keeps the printed 0-99 depth role. Factory programs
+   carry `vibratoRate = <old depth>` so the sound is unchanged.
+2. **Vibrato wave 4 choices**: TRI, SQR, SAWU (saw up), SAWD (saw down) -
+   `Lfo::Shape`, four-way switch strip.
+3. **Key follow 0-9**: `dcwKeyFollow`/`dcaKeyFollow` are now unsigned 0-9.
+   The DCW curve bends high notes toward a pure sine (hardware direction) and
+   the DCA key follow shortens envelopes as notes rise. Factory remaps:
+   -1 -> 3 (Big Brass DCW, Electric Piano DCA), -2 -> 6 (Saw Bass DCW).
+
+Still open (documented deviation, decide later):
+
 4. Pitch env: one-shot sweep, fixed +/-24 semitone depth, speed value (vs
    hardware DCO env LEVEL with 66 = +1 octave).
 

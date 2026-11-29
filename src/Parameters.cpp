@@ -31,13 +31,14 @@ constexpr ParamInfo paramInfo[] =
     { pid::dcwDecay,      "DCW Decay",      0,  99, 39 },
     { pid::dcwSustain,    "DCW Sustain",    0,  99, 20 },
     { pid::dcwRelease,    "DCW Release",    0,  99, 59 },
-    { pid::dcwKeyFollow,  "DCW Key Follow", -3,   3,  0 },
+    { pid::dcwKeyFollow,  "DCW Key Follow", 0,   9,  0 },
     { pid::dcwEnd,        "DCW End",        0,  99,  0 },
-    { pid::dcaKeyFollow,  "DCA Key Follow", -3,   3,  0 },
+    { pid::dcaKeyFollow,  "DCA Key Follow", 0,   9,  0 },
     { pid::dcaVelocity,   "DCA Velocity",   0,   3,  1 },
     { pid::vibrato,       "Vibrato",        0,  99,  0 },
+    { pid::vibratoRate,   "Vibrato Rate",   0,  99, 60 },
     { pid::vibratoDelay,  "Vibrato Delay",  0,  99, 30 },
-    { pid::vibratoWave,   "Vibrato Wave",   0,   1,  0 },
+    { pid::vibratoWave,   "Vibrato Wave",   0,   3,  0 },
     { pid::pitchEnv,      "Pitch Env",      0,  99,  0 },
     { pid::pitchEnvDir,   "Pitch Env Dir",  0,   1,  0 },
     { pid::modLevel,      "Mod",            0,  99,  0 },
@@ -69,7 +70,11 @@ juce::String choiceText (int id, int value)
         }
         case pid::line2Wave:     return value == 0 ? "SAW" : "SQR";
         case pid::resonance:     return value == 0 ? "OFF" : "ON";
-        case pid::vibratoWave:   return value == 0 ? "TRI" : "SQR";
+        case pid::vibratoWave:
+        {
+            static const char* shapes[] = { "TRI", "SQR", "SAWU", "SAWD" };
+            return shapes[juce::jlimit (0, 3, value)];
+        }
         case pid::pitchEnvDir:   return value == 0 ? "DOWN" : "UP";
         default:                 return {};
     }
@@ -100,6 +105,7 @@ juce::String Parameters::paramId (int id)
         case pid::dcaKeyFollow:  return "dca_key_follow";
         case pid::dcaVelocity:   return "dca_velocity";
         case pid::vibrato:       return "vibrato";
+        case pid::vibratoRate:   return "vibrato_rate";
         case pid::vibratoDelay:  return "vibrato_delay";
         case pid::vibratoWave:   return "vibrato_wave";
         case pid::pitchEnv:      return "pitch_env";
@@ -153,7 +159,6 @@ juce::String Parameters::valueText (int id, int value)
 
     switch (id)
     {
-        case pid::dcaSustain:
         case pid::dcwSustain:
         case pid::dcaVelocity:
         case pid::modLevel:
@@ -161,9 +166,6 @@ juce::String Parameters::valueText (int id, int value)
         case pid::vibrato:
         case pid::pitchEnv:
             return value == 0 ? "OFF" : juce::String (value);
-        case pid::dcwKeyFollow:
-        case pid::dcaKeyFollow:
-            return (value > 0 ? "+" : "") + juce::String (value);
         default:
             return juce::String (value);
     }
@@ -199,6 +201,7 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.dcaKeyFollow  = getInt (state, pid::dcaKeyFollow);
     p.dcaVelocity   = getInt (state, pid::dcaVelocity);
     p.vibrato       = getInt (state, pid::vibrato);
+    p.vibratoRate   = getInt (state, pid::vibratoRate);
     p.vibratoDelay  = getInt (state, pid::vibratoDelay);
     p.vibratoWave   = getInt (state, pid::vibratoWave);
     p.pitchEnv      = getInt (state, pid::pitchEnv);
@@ -236,6 +239,7 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::dcaKeyFollow, p.dcaKeyFollow);
     set (pid::dcaVelocity, p.dcaVelocity);
     set (pid::vibrato, p.vibrato);
+    set (pid::vibratoRate, p.vibratoRate);
     set (pid::vibratoDelay, p.vibratoDelay);
     set (pid::vibratoWave, p.vibratoWave);
     set (pid::pitchEnv, p.pitchEnv);

@@ -297,6 +297,8 @@ TEST_CASE (pitchmath_helpers)
     CHECK (cz101::pitchmath::detuneCents (99) > 0.0);
     CHECK (cz101::pitchmath::detuneCents (0) < 0.0);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 0, 60), 50.0, 1.0e-6);
-    CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 3, 72), 56.0, 1.0e-6);
-    CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 3, 90), 99.0, 1.0e-6);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 9, 72), 44.0, 1.0e-6);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 90), 83.0, 1.0e-6);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 6), 99.0, 1.0e-6);   // clamped
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (0, 9, 6), 27.0, 1.0e-6);
 }

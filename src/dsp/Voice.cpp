@@ -16,11 +16,6 @@ float mixGain (int level) noexcept
 {
     return level <= 0 ? 0.0f : std::pow (std::clamp (level, 0, 99) / 99.0f, 1.5f);
 }
-
-float keyFollowOffset (int follow, int note) noexcept
-{
-    return (float) follow * (float) (note - 60) / 60.0f;
-}
 } // namespace
 
 void Voice::prepare (double newSampleRate) noexcept
@@ -45,8 +40,8 @@ void Voice::prepare (double newSampleRate) noexcept
 void Voice::setPatch (const Patch& newPatch) noexcept
 {
     patch = newPatch;
-    vibrato.setRate (patch.vibrato);
-    vibrato.setWave (patch.vibratoWave == 1);
+    vibrato.setRate (patch.vibratoRate);
+    vibrato.setWave (patch.vibratoWave);
     ringLevel = mixGain (patch.modLevel);
     noiseLevel = mixGain (patch.noiseLevel);
 
@@ -71,12 +66,9 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
     const float velDepth = (float) patch.dcaVelocity / 3.0f;
     gain = 1.0f - velDepth + velDepth * vel;
 
-    // DCA key follow: shifts the level with the note (negative = quieter up top).
-    gain *= std::clamp (1.0f + keyFollowOffset (patch.dcaKeyFollow, note) * 0.6f, 0.1f, 1.0f);
-
-    // Higher notes decay a little faster, as on the instrument (the scale is
-    // a duration multiplier, so it shrinks as the note rises).
-    dca.setKeyScaling (std::pow (2.0, (double) (60 - note) / 36.0));
+    // DCA KEY FOLLOW (0-9): shortens the envelope as notes rise, 0 = off. The
+    // scale is a duration multiplier, so it shrinks as the note rises.
+    dca.setKeyScaling (std::pow (2.0, (double) (60 - note) / 36.0 * (double) patch.dcaKeyFollow / 9.0));
     dca.setAttackPeakFraction (1.0f);
     dca.start();
 
@@ -125,7 +117,8 @@ void Voice::renderInto (float& outMono) noexcept
     // ---- DCW envelope drives the phase distortion -------------------------
     const float dcwEnv = dcw.process ((float) patch.dcwAttack, (float) patch.dcwDecay, (float) patch.dcwSustain);
     const float startDcw = pitchmath::dcwForNote (patch.dcwValue, patch.dcwKeyFollow, note);
-    const float endDcw = std::clamp ((float) patch.dcwEnd + keyFollowOffset (patch.dcwKeyFollow, note) * 20.0f,
+    const float endDcw = std::clamp ((float) patch.dcwEnd
+                                        - (float) (note - 60) * ((float) patch.dcwKeyFollow / 9.0f),
                                      0.0f, 99.0f);
     const float amount = startDcw + (endDcw - startDcw) * dcwEnv;
     lastDcw = amount;

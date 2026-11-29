@@ -26,7 +26,7 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.dcwValue == b.dcwValue && a.dcwAttack == b.dcwAttack
         && a.dcwDecay == b.dcwDecay && a.dcwSustain == b.dcwSustain
         && a.dcwRelease == b.dcwRelease && a.dcwEnd == b.dcwEnd
-        && a.vibrato == b.vibrato && a.vibratoDelay == b.vibratoDelay
+        && a.vibrato == b.vibrato && a.vibratoRate == b.vibratoRate && a.vibratoDelay == b.vibratoDelay
         && a.vibratoWave == b.vibratoWave
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
@@ -103,9 +103,11 @@ TEST_CASE (choice_parameters_expose_the_instrument_labels)
     CHECK (cz101::Parameters::valueText (cz101::pid::line2Wave, 1) == "SQR");
     CHECK (cz101::Parameters::valueText (cz101::pid::resonance, 1) == "ON");
     CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 0) == "TRI");
+    CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 1) == "SQR");
+    CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 2) == "SAWU");
+    CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 3) == "SAWD");
     CHECK (cz101::Parameters::valueText (cz101::pid::pitchEnvDir, 1) == "UP");
-    CHECK (cz101::Parameters::valueText (cz101::pid::dcwKeyFollow, 2) == "+2");
-    CHECK (cz101::Parameters::valueText (cz101::pid::dcwKeyFollow, -1) == "-1");
+    CHECK (cz101::Parameters::valueText (cz101::pid::dcwKeyFollow, 9) == "9");
     CHECK (cz101::Parameters::valueText (cz101::pid::modLevel, 0) == "OFF");
 }
 
@@ -146,13 +148,14 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::dcwDecay,     0,  99, 39, "hw" },
     { cz101::pid::dcwSustain,   0,  99, 20, "hw: env LEVEL" },
     { cz101::pid::dcwRelease,   0,  99, 59, "hw" },
-    { cz101::pid::dcwKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW WAVE RANGE is 0-9 (unsigned)" },
+    { cz101::pid::dcwKeyFollow, 0,   9,  0, "hw: KEY FOLLOW WAVE RANGE 0-9, sine-ward up top" },
     { cz101::pid::dcwEnd,       0,  99,  0, "hw: DCW env end level" },
-    { cz101::pid::dcaKeyFollow, -3,   3,  0, "flagged: hw KEY FOLLOW AMP RANGE is 0-9 (unsigned)" },
+    { cz101::pid::dcaKeyFollow, 0,   9,  0, "hw: KEY FOLLOW AMP RANGE 0-9" },
     { cz101::pid::dcaVelocity,  0,   3,  1, "ext: CZ-101 has no velocity (CZ-1 touch response)" },
-    { cz101::pid::vibrato,      0,  99,  0, "flagged: hw has separate RATE 0-99 and DEPTH 0-99" },
+    { cz101::pid::vibrato,      0,  99,  0, "hw: VIBRATO DEPTH 0-99" },
+    { cz101::pid::vibratoRate,  0,  99, 60, "hw: VIBRATO RATE 0-99 (separate from depth)" },
     { cz101::pid::vibratoDelay, 0,  99, 30, "hw: VIBRATO DELAY 0-99" },
-    { cz101::pid::vibratoWave,  0,   1,  0, "flagged: hw WAVE = 1-4 (tri, sqr, saw up, saw down)" },
+    { cz101::pid::vibratoWave,  0,   3,  0, "hw: VIBRATO WAVE = 1-4 (tri, sqr, saw up, saw down)" },
     { cz101::pid::pitchEnv,     0,  99,  0, "flagged: hw DCO env LEVEL (66 = +1 octave)" },
     { cz101::pid::pitchEnvDir,  0,   1,  0, "approximation of the hw envelope level sign" },
     { cz101::pid::modLevel,     0,  99,  0, "ext: hw RING MODULATION is on/off per line" },
@@ -387,7 +390,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 24);   // 12 tone + 6 envelope + 6 mod
+    CHECK (strips.size() == 27);   // 12 tone + 6 envelope + 9 mod
 
     int stripsFullyChecked = 0;
 
@@ -438,7 +441,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 24);
+    CHECK (stripsFullyChecked == 27);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
@@ -760,14 +763,20 @@ TEST_CASE (vibrato_rate_delay_and_depth_follow_the_audited_mapping)
     CHECK (reachedFullDepth);
 }
 
-TEST_CASE (dca_key_follow_rolls_off_high_notes)
+TEST_CASE (dca_key_follow_shortens_high_note_envelopes)
 {
-    // Fresh processor per configuration; the only difference is the DCA key
-    // follow amount (defaults otherwise: full sustain while held).
-    auto heldRms = [] (int keyFollow, int note)
+    // KEY FOLLOW 0-9 shortens the envelope as notes rise (hardware direction);
+    // 0 = no effect. With a sustain level of 0 and a slow decay (17 ~ 3 s
+    // base), the high note under key follow 9 has finished decaying while the
+    // low note is still sounding.
+    auto lateTailRms = [] (int keyFollow, int note)
     {
         cz101::CZ101Processor proc;
         Patch patch;
+        patch.dcaAttack = 99;
+        patch.dcaDecay = 17;
+        patch.dcaSustain = 0;
+        patch.dcaRelease = 99;
         patch.dcaKeyFollow = keyFollow;
         cz101::Parameters::applyPatch (apvts (proc), patch);
         proc.keyboard().noteOn (1, note, 0.9f);
@@ -775,7 +784,7 @@ TEST_CASE (dca_key_follow_rolls_off_high_notes)
         juce::AudioBuffer<float> buffer (2, 512);
         juce::MidiBuffer midi;
 
-        for (int i = 0; i < 16; ++i)   // let the master smoother settle
+        for (int i = 0; i < 160; ++i)   // 0 .. 1.7 s: smoother settles, decay runs
         {
             buffer.clear();
             midi.clear();
@@ -784,7 +793,7 @@ TEST_CASE (dca_key_follow_rolls_off_high_notes)
 
         double sum = 0.0;
 
-        for (int i = 0; i < 16; ++i)
+        for (int i = 0; i < 8; ++i)     // 1.7 .. 1.8 s: the measurement window
         {
             buffer.clear();
             midi.clear();
@@ -795,13 +804,13 @@ TEST_CASE (dca_key_follow_rolls_off_high_notes)
         return sum;
     };
 
-    const double flatLow  = heldRms (0, 36);
-    const double flatHigh = heldRms (0, 84);
-    const double kfLow    = heldRms (-3, 36);
-    const double kfHigh   = heldRms (-3, 84);
+    const double flatLow  = lateTailRms (0, 36);
+    const double flatHigh = lateTailRms (0, 84);
+    const double kfLow    = lateTailRms (9, 36);
+    const double kfHigh   = lateTailRms (9, 84);
 
-    CHECK (flatLow > 0.05);
-    CHECK (flatHigh > 0.8 * flatLow);   // key follow 0: no pitch dependence
-    CHECK (kfLow > 0.05);
-    CHECK (kfHigh < 0.6 * kfLow);       // key follow -3: quieter up top
+    CHECK (flatLow > 0.001);            // low note still sounding at 1.7 s+
+    CHECK (flatHigh > 0.5 * flatLow);   // key follow 0: no pitch dependence
+    CHECK (kfLow > 0.001);
+    CHECK (kfHigh < 0.4 * kfLow);       // key follow 9: high note decayed away
 }

@@ -118,11 +118,18 @@ new curve tests and fixed:
 - **DCA key scaling inverted**: envelope durations grew with pitch; the manual
   has key follow shortening envelopes as notes rise. Now scaled by (60 - note).
 
+Fidelity fixes since: vibrato split into DEPTH (0-99) + RATE (0-99, new
+`vibrato_rate` parameter), vibrato wave extended to the hardware's 4 choices
+(TRI/SQR/SAWU/SAWD), key follow widened to the hardware's unsigned 0-9 with
+the manual's sine-ward direction, and DETUNE + PITCH ENV DIR strips added to
+the panel (29 parameters, 27 strips, 31/31 tests).
+
+
 Intentional deviations (asserted by the spec test, decide-before-change):
 waves 3+2 vs the hardware's 8 x window matrix; detune as a +/-100 cent fine
-knob vs OCT/NOTE/FINE; vibrato rate+depth conflated in one parameter; vibrato
-wave 2 vs 4 choices; pitch env as a one-shot sweep vs the DCO envelope level
-(66 = +1 octave); plus plugin extensions without a CZ-101 counterpart
+knob vs OCT/NOTE/FINE; pitch env as a one-shot sweep vs the DCO envelope
+level (66 = +1 octave); plus plugin extensions without a CZ-101 counterpart
 (resonance switch, per-line levels, DCA velocity, continuous ring/noise
-depth, chorus, output). Suite: 31/31.
+depth, chorus, output). Vibrato DEPTH/RATE split and the 0-9 key follow now
+match the hardware; 29 parameters, 27 strips, suite 31/31.
 

@@ -27,19 +27,20 @@ struct Patch
 
     // DCA (volume) envelope. Rate values are CZ slope angles: 99 = fastest.
     int dcaAttack = 99, dcaDecay = 69, dcaSustain = 60, dcaRelease = 59;
-    int dcaKeyFollow = 0;   // -3..+3
+    int dcaKeyFollow = 0;   // 0..9, shortens the envelope as notes rise
     int dcaVelocity = 1;    // 0..3
 
     // DCW (timbre) envelope. Rate values are CZ slope angles: 99 = fastest.
     int dcwValue = 99;      // initial phase distortion
     int dcwAttack = 99, dcwDecay = 39, dcwSustain = 20, dcwRelease = 59;
-    int dcwKeyFollow = 0;   // -3..+3
+    int dcwKeyFollow = 0;   // 0..9, high notes move toward a pure sine
     int dcwEnd = 0;         // 0..99 level the DCW envelope settles on
 
     // Pitch modulation
-    int vibrato = 0;        // 0..99 depth
+    int vibrato = 0;        // 0..99 depth (0 = off)
+    int vibratoRate = 60;   // 0..99 LFO speed, exponential 0.9..15 Hz
     int vibratoDelay = 30;  // 0..99
-    int vibratoWave = 0;    // 0 = triangle, 1 = square
+    int vibratoWave = 0;    // 0 = triangle, 1 = square, 2 = saw up, 3 = saw down
     int pitchEnv = 0;       // 0..99 one-shot pitch sweep speed (0 = off)
     int pitchEnvDir = 0;    // 0 = down, 1 = up
 
@@ -63,10 +64,12 @@ namespace pitchmath
         return 70.0 * n + 30.0 * n * n * n;
     }
 
-    /** DCW value after the key follow has been applied. */
+    /** DCW value after the key follow has been applied. Hardware KEY FOLLOW
+        is an unsigned amount 0-9 and always moves the waveform toward a pure
+        sine as the notes rise (the manual's fixed direction). */
     inline float dcwForNote (int dcw, int keyFollow, int note) noexcept
     {
-        const float perSemitone = 0.5f * (float) keyFollow / 3.0f;
+        const float perSemitone = -0.5f * (float) keyFollow / 9.0f;
         return std::clamp ((float) dcw + perSemitone * (float) (note - 60), 0.0f, 99.0f);
     }
 }

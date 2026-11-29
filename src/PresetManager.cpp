@@ -38,7 +38,7 @@ std::vector<FactoryProgram> buildPrograms()
     list.push_back ({ "Big Brass", "BRASS", []
     {
         auto p = makePatch (W (0), 1, 87, 49, 75, 54, 99, 91, 44, 60, 54);
-        p.dcwEnd = 25; p.dcwKeyFollow = -1; p.vibrato = 18; p.vibratoDelay = 60;
+        p.dcwEnd = 25; p.dcwKeyFollow = 3; p.vibrato = 18; p.vibratoRate = 18; p.vibratoDelay = 60;
         return p;
     }() });
     list.push_back ({ "Pulse Brass", "BRASS", makePatch (W (2), 1, 93, 64, 60, 69, 99, 99, 59, 40, 64) });
@@ -46,25 +46,25 @@ std::vector<FactoryProgram> buildPrograms()
     // ---- String / pad ---------------------------------------------------
     list.push_back ({ "Strings", "STRING",
         [] { auto p = makePatch (W (0), 1, 44, 29, 85, 39, 60, 69, 50, 40, 55);
-             p.vibrato = 25; p.vibratoDelay = 40; p.detune = 56; return p; }() });
+             p.vibrato = 25; p.vibratoRate = 25; p.vibratoDelay = 40; p.detune = 56; return p; }() });
     list.push_back ({ "Warm Pad", "STRING",
         [] { auto p = makePatch (W (0), 1, 29, 19, 90, 29, 45, 54, 60, 30, 65, false, 0, 0, 10, 50, 62);
-             p.dcwEnd = 35; return p; }() });
+             p.vibratoRate = 10; p.dcwEnd = 35; return p; }() });
     list.push_back ({ "Reso Strings", "STRING",
         [] { auto p = makePatch (W (0), 0, 49, 29, 80, 39, 70, 74, 50, 45, 55, true);
-             p.vibrato = 15; return p; }() });
+             p.vibrato = 15; p.vibratoRate = 15; return p; }() });
 
     // ---- Bass -----------------------------------------------------------
     list.push_back ({ "Reso Bass", "BASS", makePatch (W (0), 0, 99, 69, 45, 84, 99, 99, 74, 15, 87, true) });
     list.push_back ({ "Saw Bass", "BASS",
         [] { auto p = makePatch (W (0), 0, 99, 64, 55, 81, 99, 99, 69, 20, 84);
-             p.dcwKeyFollow = 2; return p; }() });
+             p.dcwKeyFollow = 6; return p; }() });
     list.push_back ({ "Pulse Bass", "BASS", makePatch (W (2), 1, 99, 71, 40, 87, 99, 99, 79, 10, 89) });
 
     // ---- Keys -----------------------------------------------------------
     list.push_back ({ "Electric Piano", "KEYS",
         [] { auto p = makePatch (W (0), 1, 99, 54, 12, 64, 80, 99, 54, 0, 69);
-             p.dcaVelocity = 3; p.dcaKeyFollow = -1; return p; }() });
+             p.dcaVelocity = 3; p.dcaKeyFollow = 3; return p; }() });
     list.push_back ({ "Clav", "KEYS", makePatch (W (0), 1, 99, 74, 0, 87, 99, 99, 59, 0, 89) });
     list.push_back ({ "Bell Keys", "KEYS",
         [] { auto p = makePatch (W (0), 1, 99, 39, 0, 59, 99, 99, 29, 0, 59);
@@ -73,11 +73,11 @@ std::vector<FactoryProgram> buildPrograms()
     // ---- Leads ----------------------------------------------------------
     list.push_back ({ "Saw Lead", "LEAD",
         [] { auto p = makePatch (W (0), 1, 96, 59, 80, 74, 99, 99, 69, 70, 69);
-             p.vibrato = 40; p.vibratoDelay = 25; return p; }() });
+             p.vibrato = 40; p.vibratoRate = 40; p.vibratoDelay = 25; return p; }() });
     list.push_back ({ "Reso Lead", "LEAD", makePatch (W (0), 0, 99, 59, 70, 79, 99, 99, 64, 40, 74, true) });
     list.push_back ({ "Whistle", "LEAD",
         [] { auto p = makePatch (W (0), 1, 89, 59, 85, 74, 55, 79, 59, 50, 69);
-             p.vibrato = 30; p.vibratoDelay = 45; return p; }() });
+             p.vibrato = 30; p.vibratoRate = 30; p.vibratoDelay = 45; return p; }() });
 
     // ---- Pads / movement -----------------------------------------------
     list.push_back ({ "Sweep Pad", "PAD",

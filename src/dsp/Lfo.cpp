@@ -22,7 +22,16 @@ float Lfo::next (int vibratoDelay) noexcept
     ++delayCounter;
 
     const double tri = phase < 0.5 ? (4.0 * phase - 1.0) : (3.0 - 4.0 * phase);
-    const double shape = squareWave ? (phase < 0.5 ? 1.0 : -1.0) : tri;
+    double shape = tri;
+
+    switch (waveShape)
+    {
+        case Shape::Square:  shape = phase < 0.5 ? 1.0 : -1.0; break;
+        case Shape::SawUp:   shape = 2.0 * phase - 1.0; break;
+        case Shape::SawDown: shape = 1.0 - 2.0 * phase; break;
+        case Shape::Triangle: break;
+    }
+
     return (float) shape * fade;
 }
 
