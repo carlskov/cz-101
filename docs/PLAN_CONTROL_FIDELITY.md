@@ -42,13 +42,13 @@ windows.
 | DCA A/D/S/R | 0-99 each | 8-step env, RATE 0-99 + LEVEL 0-99 | Simplified ADSR; ranges + exponential rate curve match (99 = fast, like hardware) |
 | DCW | 0-99 (`dcwValue`) | DCW level 0-99 (99 = wave, 0 = sine) | **MATCH** |
 | DCW A/D/S/R | 0-99 | DCW env rates 0-99 | **MATCH** (simplified env) |
-| DCW Key Follow | -3..+3 signed (`dcwKeyFollow`) | WAVE RANGE = 0-9 | **Range mismatch** (see decisions) |
+| DCW Key Follow | 0-9 unsigned (`dcwKeyFollow`) | WAVE RANGE = 0-9 | **RESOLVED** (was -3..+3; hardware semantics) |
 | DCW End | 0-99 (`dcwEnd`) | env end level 0-99 | **MATCH** |
-| DCA Key Follow | -3..+3 signed (`dcaKeyFollow`) | AMP RANGE = 0~9 | **Range mismatch** (same as above) |
+| DCA Key Follow | 0-9 unsigned (`dcaKeyFollow`) | AMP RANGE = 0~9 | **RESOLVED** (was -3..+3; shortens envelopes now) |
 | DCA Velocity | 0-3 (`dcaVelocity`) | none on CZ-101 (CZ-1 touch) | Extension |
-| Vibrato | 0-99, one value = rate AND depth (`vibrato`) | RATE 0-99 and DEPTH 0-99 are **separate** | **Conflation — flagged** |
+| Vibrato | 0-99 depth (`vibrato`) | DEPTH 0-99 | **RESOLVED** (rate split out into `vibratoRate`) |
 | Vibrato Delay | 0-99 (`vibratoDelay`) | DELAY 0-99 | **MATCH** |
-| Vibrato Wave | 2 (TRI/SQR) | WAVE = 1~4 | **Missing saw up/down** |
+| Vibrato Wave | 4 (TRI/SQR/SAWU/SAWD) | WAVE = 1~4 | **RESOLVED** (was 2) |
 | Pitch Env | 0-99 = sweep time, fixed +/-24 semitones (`pitchEnv`) | DCO env LEVEL 0-99, 66 = +1 oct, 66+6n = +n oct | **Semantics differ — flagged** |
 | Pitch Env Dir | DOWN/UP | (implicit in env level sign) | Approximation |
 | Mod | 0-99 (`modLevel`) | RING on/off per line | Extension (continuous depth) |
@@ -60,27 +60,18 @@ windows.
 Not modeled (out of scope for the single-patch plugin): OCTAVE per tone
 (-1/0/+1), LINE SELECT, PORTAMENTO TIME, TONE MIX, BEND RANGE.
 
-### Flagged for a decision (affects step 3 and any future fidelity fix)
+### Still flagged for a decision (any future fidelity fix)
 
-1. **Vibrato conflation**: one `vibrato` value drives both LFO rate
-   (`vibrato.setRate`) and depth (x 0.5/99 semitones). Fix = add a separate
-   RATE parameter (depth keeps 0-99; ON/OFF = depth 0) — hardware has both.
-2. **Vibrato wave 2 vs 4**: add SAW UP / SAW DOWN LFO shapes.
-3. **Key follow -3..+3 vs 0-9**: hardware is an unsigned amount 0-9 with the
-   direction fixed by design (higher notes -> closer to pure sine; faster
-   DCA envelope decay for higher notes). Options: widen to 0-9 and drop the
-   sign, or keep signed and document. Needs a decision before the spec
-   table freezes.
-4. **Pitch env semantics**: hardware depth = level (66/octave); plugin is a
+1. **Pitch env semantics**: hardware depth = level (66/octave); plugin is a
    one-shot sweep with fixed +/-24 semitone depth and speed control. Either
    remap (value 66 = 1 octave like hardware) or document the deviation.
 
 ### Match already (spec table can assert as-is)
 
 dcwValue, dcw Attack/Decay/Sustain/Release, dcwEnd, dca Attack/Decay/
-Sustain/Release, vibratoDelay: all 0-99 with hardware semantics; envelope
-rate curve is exponential with 99 = fastest, matching the manual's
-"99 = near vertical slope".
+Sustain/Release, vibratoDelay, vibrato (depth), vibratoRate, vibratoWave:
+all with hardware semantics; envelope rate curve is exponential with 99 =
+fastest, matching the manual's "99 = near vertical slope".
 
 ### Fidelity fixes applied during step 3 (curve tests caught real bugs)
 
@@ -131,9 +122,9 @@ Still open (documented deviation, decide later):
    exactly once), `Parameters::min/max/default` == spec, the live APVTS
    range (start/end/interval 1 for ints, choice count for choices), and
    `getDefaultValue()` == spec default. Suite is 27/27 green.
-   The four "flagged" rows are asserted at their CURRENT plugin ranges;
-   when a deviation gets fixed (or a decision lands), update the row and
-   the audit doc together.
+   The one remaining "flagged" row (pitch env) is asserted at its CURRENT
+   plugin range; when a deviation gets fixed (or a decision lands), update the
+   row and the audit doc together.
 
 3. ~~**Verify response curves, not just endpoints.**~~ **DONE** — four new
    TEST_CASEs in `tests/plugin_tests.cpp`:
@@ -156,7 +147,7 @@ Still open (documented deviation, decide later):
 
 ## Acceptance criteria
 
-- [x] Spec table covers all 28 parameters (24 strips + chorus + output) with the audited CZ-101 provenance (step 1).
+- [x] Spec table covers all 29 parameters (27 strips + chorus + output) with the audited CZ-101 provenance (step 1).
 - [x] One TEST_CASE asserts every id's min/max/default + live APVTS range/choices/defaults against the table (`control_spec_matches_the_cz101_hardware_audit`).
 - [x] Curve tests cover DCW, DCA env rate, vibrato rate/depth/delay, key follow (step 3).
 - [x] Full suite green — 31/31 (26 original + spec test + 4 curve tests, DSP tests updated).
