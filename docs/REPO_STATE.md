@@ -23,8 +23,10 @@ src/                JUCE glue: Parameters (APVTS, all discrete steps),
 src/ui/             LookAndFeel (palette + printed look), Controls
                     (SectionPanel, ParameterStrip, KnobStrip), LegendButton
                     (flat printed keys + ProgramSelector), ScopeComponent
-tests/              cz101_tests — 21 cases: DSP suite + plugin-layer
-                    round-trips (parameters, presets, state, editor) (ctest)
+tests/              cz101_tests — 27 cases: DSP suite + plugin-layer
+                    round-trips (parameters, presets, state, editor) and
+                    headless control tests (every -/+ key, both sliders,
+                    program selector, INIT/PANIC) (ctest)
 tools/render.cpp    cz101_render — offline renderer + engine sanity checks
 tools/screenshot.cpp cz101_screenshot — headless editor -> PNG (UI checks)
 ```
@@ -45,7 +47,7 @@ VST3 to `~/Library/Audio/Plug-Ins/VST3`, the AU to
 ```
 cmake -G "Unix Makefiles" -S . -B build-make -DCMAKE_BUILD_TYPE=Release
 cmake --build build-make -j8            # everything
-ctest --test-dir build-make             # 21 test cases, all passing
+ctest --test-dir build-make             # 27 test cases, all passing
 ./build-make/cz101_screenshot out.png [width] [height] [--tree]
 ```
 

@@ -44,6 +44,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** The parameter this strip steps (exposed so tests can verify wiring). */
+    int getParameterId() const noexcept { return id; }
+
     static constexpr int preferredHeight = 56;
 
 private:
