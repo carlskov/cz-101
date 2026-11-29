@@ -262,14 +262,6 @@ juce::Button* findButton (juce::Component& parent, const char* text)
     return nullptr;
 }
 
-/** Invokes a button's action synchronously. (triggerClick posts a command
-    message to the message loop — see pumpMessageLoop.) */
-void clickSync (juce::Button* button)
-{
-    if (button != nullptr && button->onClick)
-        button->onClick();
-}
-
 /** Lets the message loop deliver everything already posted to it. */
 void pumpMessageLoop (int milliseconds = 5)
 {
@@ -289,7 +281,7 @@ struct EditorFixture
     std::unique_ptr<juce::AudioProcessorEditor> editor;
 };
 
-TEST_CASE (every_parameter_strip_steps_its_parameter_and_clamps)
+TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
 {
     EditorFixture fx;
     CHECK (fx.editor != nullptr);
@@ -304,13 +296,15 @@ TEST_CASE (every_parameter_strip_steps_its_parameter_and_clamps)
 
     for (auto* strip : strips)
     {
-        auto* up   = findButton (*strip, "+");
-        auto* down = findButton (*strip, "-");
-        CHECK (up != nullptr);
-        CHECK (down != nullptr);
+        const auto sliders = findAll<juce::Slider> (*strip);
+        CHECK (sliders.size() == 1);
+        CHECK (strip->isVisible());
 
-        if (up == nullptr || down == nullptr)
+        if (sliders.isEmpty())
             continue;
+
+        auto* slider = sliders[0];
+        CHECK (slider->isVisible());
 
         const int id = strip->getParameterId();
         auto* param = fx.processor.parameters().getParameter (cz101::Parameters::paramId (id));
@@ -323,31 +317,26 @@ TEST_CASE (every_parameter_strip_steps_its_parameter_and_clamps)
         const int max = cz101::Parameters::maxValue (id);
         const auto read = [&] { return cz101::Parameters::getInt (fx.processor.parameters(), id); };
 
-        // From the bottom end: + steps up, - is clamped.
-        param->setValueNotifyingHost (param->convertTo0to1 ((float) min));
-        clickSync (up);
-        CHECK (read() == min + 1);
-        clickSync (down);
-        CHECK (read() == min);
-        clickSync (down);
-        CHECK (read() == min);
-
-        // From the top end: - steps down, + is clamped.
-        param->setValueNotifyingHost (param->convertTo0to1 ((float) max));
-        clickSync (down);
-        CHECK (read() == max - 1);
-        clickSync (up);
-        CHECK (read() == max);
-        clickSync (up);
-        CHECK (read() == max);
-
-        // Every step in between moves by exactly one.
-        for (int v = min + 1; v < max; ++v)
+        // Dragging (simulated by setting the slider) reaches the parameter at
+        // every discrete step of the range.
+        for (int v = min; v <= max; ++v)
         {
-            param->setValueNotifyingHost (param->convertTo0to1 ((float) (v - 1)));
-            clickSync (up);
+            slider->setValue ((double) v, juce::sendNotificationSync);
             CHECK (read() == v);
         }
+
+        // Automation/parameter changes come back to the slider: near the top,
+        // in the middle, at the bottom and at the top.
+        const int mid = min + (max - min) / 2;
+
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) (max - 1)));
+        CHECK (slider->getValue() == (double) (max - 1));
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) mid));
+        CHECK (slider->getValue() == (double) mid);
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) min));
+        CHECK (slider->getValue() == (double) min);
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) max));
+        CHECK (slider->getValue() == (double) max);
 
         ++stripsFullyChecked;
     }
@@ -521,39 +510,4 @@ TEST_CASE (init_and_panic_buttons_do_their_jobs)
     midi.clear();
     fx.processor.processBlock (buffer, midi);
     CHECK (fx.processor.getEngineStatus().heldNotes == 0);
-}
-
-TEST_CASE (strip_button_clicks_deliver_through_the_message_loop)
-{
-    EditorFixture fx;
-    CHECK (fx.editor != nullptr);
-
-    // The exhaustive stepping uses the handlers directly; this test proves the
-    // real posted-command path (triggerClick -> message loop -> onClick) also
-    // works, once for every strip.
-    const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 24);
-
-    int clicksDelivered = 0;
-
-    for (auto* strip : strips)
-    {
-        const int id = strip->getParameterId();
-        const int before = cz101::Parameters::getInt (fx.processor.parameters(), id);
-        const int max = cz101::Parameters::maxValue (id);
-        const int target = before < max ? before + 1 : before - 1;
-
-        auto* button = findButton (*strip, before < max ? "+" : "-");
-        CHECK (button != nullptr);
-
-        if (button == nullptr)
-            continue;
-
-        button->triggerClick();
-        pumpMessageLoop();
-        CHECK (cz101::Parameters::getInt (fx.processor.parameters(), id) == target);
-        ++clicksDelivered;
-    }
-
-    CHECK (clicksDelivered == 24);
 }

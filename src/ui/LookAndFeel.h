@@ -42,6 +42,19 @@ public:
                            float rotaryEndAngle, juce::Slider&) override;
 };
 
+/** Slider look for the parameter strips: each strip paints its own bar, value
+    fill and printed text, so the slider itself paints nothing and only turns
+    the mouse drag into a value. */
+class CzStripLookAndFeel : public CzLookAndFeel
+{
+public:
+    void drawLinearSlider (juce::Graphics&, int, int, int, int, float,
+                           float, float, juce::Slider::SliderStyle, juce::Slider&) override
+    {
+        juce::ignoreUnused (0);   // intentionally invisible
+    }
+};
+
 /** Helper for the printed-label font. */
 inline juce::Font printedFont (float height, bool bold = false)
 {

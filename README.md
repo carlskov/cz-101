@@ -105,6 +105,7 @@ cmake --build build --target cz101_screenshot
 ## Editor
 
 The panel follows the instrument: three numbered blocks of parameter strips
-(each with the printed value and the − / + selector keys), a program selector
-with the 19 factory programs, an LCD-style scope, chorus/output sliders and a
-playable keyboard. Program selection also works through the host's program list.
+(each with the printed value and a drag-to-set slider over the value bar), a
+program selector with the 19 factory programs, an LCD-style scope,
+chorus/output sliders and a playable keyboard. Program selection also works
+through the host's program list.

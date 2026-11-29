@@ -2,6 +2,17 @@
 
 namespace cz101
 {
+namespace
+{
+// Shared by every strip slider: the strips paint their own bar and value, so
+// the slider look is the transparent CzStripLookAndFeel.
+CzStripLookAndFeel& stripLookAndFeel()
+{
+    static CzStripLookAndFeel lnf;
+    return lnf;
+}
+}
+
 int readInt (const juce::AudioProcessorValueTreeState& state, int id)
 {
     if (auto* value = state.getRawParameterValue (Parameters::paramId (id)))
@@ -47,24 +58,15 @@ ParameterStrip::ParameterStrip (juce::AudioProcessorValueTreeState& state, int p
 {
     caption = Parameters::paramName (id);
 
-    hiddenSlider.setRange (Parameters::minValue (id), Parameters::maxValue (id), 1.0);
-    hiddenSlider.setVisible (false);
-    addChildComponent (hiddenSlider);
+    valueSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    valueSlider.setRange (Parameters::minValue (id), Parameters::maxValue (id), 1.0);
+    valueSlider.setTooltip ("Drag to set the " + caption.toLowerCase());
+    valueSlider.setWantsKeyboardFocus (false);
+    valueSlider.setLookAndFeel (&stripLookAndFeel());
+    addAndMakeVisible (valueSlider);
     attachment = std::make_unique<juce::SliderParameterAttachment> (
-        *apvts.getParameter (Parameters::paramId (id)), hiddenSlider);
-    hiddenSlider.addListener (this);
-
-    decrease.setTooltip ("Step down");
-    increase.setTooltip ("Step up");
-    addAndMakeVisible (decrease);
-    addAndMakeVisible (increase);
-
-    decrease.onClick = [this] { step (-1); };
-    increase.onClick = [this] { step (1); };
-
-    // Tab order: the selector keys are also reachable from the keyboard.
-    decrease.setWantsKeyboardFocus (false);
-    increase.setWantsKeyboardFocus (false);
+        *apvts.getParameter (Parameters::paramId (id)), valueSlider);
+    valueSlider.addListener (this);
 
     lastValue = readInt (apvts, id);
     startTimerHz (15);
@@ -73,19 +75,16 @@ ParameterStrip::ParameterStrip (juce::AudioProcessorValueTreeState& state, int p
 ParameterStrip::~ParameterStrip()
 {
     stopTimer();
-    hiddenSlider.removeListener (this);
+    valueSlider.removeListener (this);
+    valueSlider.setLookAndFeel (nullptr);
     attachment.reset();
 }
 
 void ParameterStrip::resized()
 {
     auto area = getLocalBounds();
-    const int keyWidth = 24;
-    auto keys = area.removeFromRight (keyWidth * 2 + 2);
-    const int keyH = juce::jlimit (18, 30, area.getHeight() - 22);
-
-    increase.setBounds (keys.removeFromRight (keyWidth).withSizeKeepingCentre (keyWidth - 2, keyH));
-    decrease.setBounds (keys.withSizeKeepingCentre (keyWidth - 2, keyH));
+    area.removeFromTop (15);                     // the caption strip
+    valueSlider.setBounds (area.reduced (0, 1)); // the value bar IS the control
 }
 
 void ParameterStrip::paint (juce::Graphics& g)
@@ -96,31 +95,33 @@ void ParameterStrip::paint (juce::Graphics& g)
     g.setFont (printedFont (11.0f, true));
     g.drawText (caption.toUpperCase(), area.removeFromTop (15), juce::Justification::bottomLeft, false);
 
+    const auto bar = area.reduced (0, 1);
+
     g.setColour (colours::panelDark);
-    g.fillRoundedRectangle (area.reduced (0, 1).toFloat(), 3.0f);
+    g.fillRoundedRectangle (bar.toFloat(), 3.0f);
+
+    // Position fill, from the left edge up to the value, with a brighter edge
+    // where it ends. The slider on top paints nothing; this is the readout.
+    const float proportion = (float) valueSlider.valueToProportionOfLength (valueSlider.getValue());
+    const auto fill = bar.toFloat().withWidth (proportion * (float) bar.getWidth());
+
+    if (fill.getWidth() > 1.0f)
+    {
+        g.setColour (colours::accent.withMultipliedAlpha (0.28f));
+        g.fillRoundedRectangle (fill, 3.0f);
+
+        g.setColour (colours::accent.withAlpha (0.8f));
+        g.fillRect (fill.getRight() - 1.5f, (float) bar.getY(), 1.5f, (float) bar.getHeight());
+    }
 
     g.setColour (colours::accent);
-    g.setFont (printedFont (juce::jmin (24.0f, (float) area.getHeight() * 0.6f), true));
-    g.drawText (Parameters::valueText (id, readInt (apvts, id)), area.reduced (10, 0),
+    g.setFont (printedFont (juce::jmin (24.0f, (float) bar.getHeight() * 0.6f), true));
+    g.drawText (Parameters::valueText (id, readInt (apvts, id)), bar.reduced (10, 0),
                 juce::Justification::centredLeft, false);
 }
 
 void ParameterStrip::sliderValueChanged (juce::Slider*)
 {
-    repaint();
-}
-
-void ParameterStrip::step (int delta)
-{
-    const int value = readInt (apvts, id);
-    const int next = juce::jlimit (Parameters::minValue (id), Parameters::maxValue (id), value + delta);
-
-    if (next == value)
-        return;
-
-    if (auto* param = apvts.getParameter (Parameters::paramId (id)))
-        param->setValueNotifyingHost (param->convertTo0to1 ((float) next));
-
     repaint();
 }
 

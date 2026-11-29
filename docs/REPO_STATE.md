@@ -89,3 +89,16 @@ clipped.
 **Verified** with headless renders at 960x600, 1180x720 and 1700x1000 (all
 clean: no overlap, no clipping, usable keys), `cz101_render` smoke checks
 passed, and `cz101_tests` passing. Plugin targets rebuilt and reinstalled.
+
+## Branch: `slider-strip-controls`
+
+Experiment replacing the strips' `-`/`+` keys with sliders — the ± keys felt
+like poor UX for sweeping values. Each strip's value bar is now the control:
+a discrete (1-step) horizontal slider overlays the bar (transparent look —
+the strip paints the dark bar, a position fill up to the value with a bright
+edge marker, and the printed value on top); drag anywhere, or scroll to
+nudge. `CzStripLookAndFeel::drawLinearSlider` draws nothing on purpose.
+Choice parameters (3-way/2-way) become switch-like bars. The chorus/output
+KnobStrips keep their standard red tracks. Tests updated: the per-value
+sweep now drives every strip's slider in both directions (UI -> parameter at
+every step, parameter -> UI at min/mid/max-1/top).
