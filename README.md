@@ -90,6 +90,18 @@ silence, voice stealing, ring modulation, determinism):
 cmake --build build --target cz101_render && ./build/cz101_render .
 ```
 
+## Screenshot tool (UI checks without a window)
+
+`cz101_screenshot [image] [width] [height] [--tree]` renders the editor to a
+PNG headlessly; `--tree` prints the component tree with bounds for layout
+debugging:
+
+```bash
+cmake --build build --target cz101_screenshot
+./build/cz101_screenshot editor.png            # default 1180x720
+./build/cz101_screenshot min.png 960 600 --tree
+```
+
 ## Editor
 
 The panel follows the instrument: three numbered blocks of parameter strips

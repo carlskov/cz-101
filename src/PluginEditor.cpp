@@ -6,6 +6,54 @@
 
 namespace cz101
 {
+namespace
+{
+constexpr int headerHeight      = 64;   // the band paint() draws
+constexpr int logoWidth         = 196;  // painted CZ-101 wordmark
+constexpr int programWidth      = 330;  // program selector LCD
+constexpr int scopeWidth        = 330;
+constexpr int keyboardRowHeight = 78;
+constexpr int patchStripWidth   = 290;
+constexpr int stripMinHeight    = 48;   // keeps the -/+ keys usable when squeezed
+constexpr int stripMaxHeight    = 68;
+
+/** Lays a panel's strips out on a rows x columns grid. Strips keep a sane,
+    fixed-ish height (centred in their cell) so shrinking or growing the
+    window never crushes or grotesquely stretches them. */
+template <typename Strips>
+void layoutStrips (SectionPanel& panel, Strips& strips, int columnsPerRow)
+{
+    const auto content = panel.getContentArea();
+    const int count = (int) strips.size();
+    const int rows = (count + columnsPerRow - 1) / columnsPerRow;
+    const int cellW = content.getWidth() / columnsPerRow;
+    const int cellH = content.getHeight() / rows;
+    const int stripH = juce::jlimit (stripMinHeight, stripMaxHeight, cellH);
+    int index = 0;
+
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < columnsPerRow && index < count; ++c, ++index)
+        {
+            const auto cell = juce::Rectangle<int> (content.getX() + c * cellW,
+                                                    content.getY() + r * cellH,
+                                                    cellW, cellH);
+            strips[(size_t) index]->setBounds (cell.withSizeKeepingCentre (cell.getWidth() - 12, stripH));
+        }
+}
+
+/** White keys in a MIDI range, used to stretch the keyboard over its row. */
+int countWhiteKeys (int firstKey, int lastKey)
+{
+    int white = 0;
+
+    for (int note = firstKey; note <= lastKey; ++note)
+        if (! juce::MidiMessage::isMidiNoteBlack (note))
+            ++white;
+
+    return white;
+}
+}
+
 CZ101Editor::CZ101Editor (CZ101Processor& processor)
     : AudioProcessorEditor (&processor),
       proc (processor),
@@ -16,11 +64,9 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     programSelector = std::make_unique<ProgramSelector> (
         [this] { return proc.presets().getCurrentIndex(); },
         [this] (int index) { proc.presets().loadProgram (index); });
-    programSelector->setBounds (188, 16, 330, 32);
     addAndMakeVisible (*programSelector);
 
     scope = std::make_unique<ScopeComponent> (proc);
-    scope->setBounds (840, 14, 330, 36);
     addAndMakeVisible (*scope);
 
     addAndMakeVisible (panelTone);
@@ -60,7 +106,6 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     addAndMakeVisible (outputStrip);
 
     addAndMakeVisible (keyboard);
-    keyboard.setKeyWidth (20.0f);
     keyboard.setAvailableRange (36, 96);
     keyboard.setLowestVisibleKey (48);
     keyboard.setScrollButtonsVisible (false);
@@ -119,51 +164,52 @@ void CZ101Editor::paint (juce::Graphics& g)
 
 void CZ101Editor::resized()
 {
-    auto area = getLocalBounds().reduced (12);
-    auto header = area.removeFromTop (40);
+    auto bounds = getLocalBounds();
 
-    header.removeFromLeft (186);                       // logo space
-    programSelector->setBounds (header.removeFromLeft (330).reduced (2, 0));
-    initButton.setBounds (header.removeFromLeft (52).reduced (3, 8));
-    panicButton.setBounds (header.removeFromLeft (58).reduced (3, 8));
-    scope->setBounds (header.removeFromRight (juce::jmin (330, header.getWidth())).reduced (2, 0));
+    // Header: the controls sit centred inside the same 64px band paint()
+    // draws, so nothing overlaps the painted wordmark or the separator line.
+    auto header = bounds.removeFromTop (headerHeight).reduced (12, 0);
+    header.removeFromLeft (logoWidth + 12);             // painted CZ-101 wordmark
+    programSelector->setBounds (header.removeFromLeft (programWidth)
+                                    .withSizeKeepingCentre (programWidth, 36));
+    initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
+    panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
 
-    area.removeFromTop (8);
+    const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, header.getWidth() - 8));
 
-    auto bottom = area.removeFromBottom (78);
-    auto controlArea = bottom.removeFromRight (290);
+    if (scopeW >= 100)
+        scope->setBounds (header.removeFromRight (scopeW).withSizeKeepingCentre (scopeW, 40));
+
+    // Body: three equal section panels above a keyboard row.
+    auto body = bounds.reduced (12, 0);
+    body.removeFromTop (10);
+    body.removeFromBottom (12);
+
+    auto bottom = body.removeFromBottom (keyboardRowHeight);
+    auto patchArea = bottom.removeFromRight (patchStripWidth);
     keyboard.setBounds (bottom);
-    chorusStrip.setBounds (controlArea.removeFromTop (39));
-    outputStrip.setBounds (controlArea);
+    chorusStrip.setBounds (patchArea.removeFromTop (keyboardRowHeight / 2));
+    outputStrip.setBounds (patchArea);
 
-    area.removeFromBottom (8);
-
-    const auto layoutStrips = [] (const SectionPanel& panel, auto& strips, int columnsPerRow)
-    {
-        const auto content = panel.getContentArea();
-        const int count = (int) strips.size();
-        const int rows = (count + columnsPerRow - 1) / columnsPerRow;
-        const int cellW = content.getWidth() / columnsPerRow;
-        const int cellH = content.getHeight() / rows;
-        int index = 0;
-
-        for (int r = 0; r < rows; ++r)
-            for (int c = 0; c < columnsPerRow && index < count; ++c, ++index)
-                strips[(size_t) index]->setBounds (juce::Rectangle<int> (c * cellW, r * cellH, cellW, cellH)
-                                                       .reduced (6, 3));
-    };
-
-    // Two rows of six tone parameters, then two rows of three each.
     const int gap = 8;
-    panelTone.setBounds (area.removeFromTop (160));
-    area.removeFromTop (gap);
-    panelEnvelope.setBounds (area.removeFromTop (juce::roundToInt ((float) area.getHeight() * 0.52f)));
-    area.removeFromTop (gap);
-    panelMod.setBounds (area);
+    const int panelHeight = (body.getHeight() - 2 * gap) / 3;
+
+    panelTone.setBounds (body.removeFromTop (panelHeight));
+    body.removeFromTop (gap);
+    panelEnvelope.setBounds (body.removeFromTop (panelHeight));
+    body.removeFromTop (gap);
+    panelMod.setBounds (body);
 
     layoutStrips (panelTone, toneStrips, 6);
     layoutStrips (panelEnvelope, envelopeStrips, 3);
     layoutStrips (panelMod, modStrips, 3);
+
+    // Keyboard: stretch the keys so the visible range fills its row exactly.
+    const int whiteKeys = countWhiteKeys (keyboard.getLowestVisibleKey(),
+                                          keyboard.getRangeEnd());
+
+    if (whiteKeys > 0 && keyboard.getWidth() > 0)
+        keyboard.setKeyWidth ((float) keyboard.getWidth() / (float) whiteKeys);
 }
 
 } // namespace cz101

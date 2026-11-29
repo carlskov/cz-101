@@ -3,31 +3,54 @@
 
 #include <juce_graphics/juce_graphics.h>
 
-/** Renders the editor into a PNG without opening a window. */
+/** Renders the editor into a PNG without opening a window.
+
+    usage: cz101_screenshot [image-path] [width] [height] [--tree] */
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 
 namespace
 {
-// JUCE applies the transform for a child component's position itself when
-// paint() is called, so only the clip needs to follow the hierarchy.
-void paintTree (juce::Graphics& g, juce::Component& c, juce::Point<int> offset)
+// Walks the component tree the way a real repaint would: each component is
+// painted in its own coordinate space (one translation per level, relative to
+// its parent) and clipped to its own bounds, which also clips grandchildren
+// to their ancestors.
+void paintTree (juce::Graphics& g, juce::Component& c)
 {
     juce::Graphics::ScopedSaveState state (g);
-    g.addTransform (juce::AffineTransform::translation ((float) offset.x, (float) offset.y));
     g.reduceClipRegion (0, 0, c.getWidth(), c.getHeight());
     c.paint (g);
 
     for (auto* child : c.getChildren())
-        if (child->isVisible())
-            paintTree (g, *child, offset + child->getPosition());
+    {
+        if (! child->isVisible())
+            continue;
+
+        juce::Graphics::ScopedSaveState childState (g);
+        g.addTransform (juce::AffineTransform::translation ((float) child->getX(),
+                                                            (float) child->getY()));
+        paintTree (g, *child);
+    }
 }
 
 void draw (const juce::Image& image, juce::Component& editor)
 {
     juce::Graphics g (image);
-    paintTree (g, editor, {});
+    paintTree (g, editor);
+}
+
+// Debug aid: prints the component tree with bounds so layout problems can be
+// diagnosed without opening a window or attaching a debugger.
+void dumpTree (const juce::Component& c, int depth)
+{
+    std::printf ("%*s(%d, %d) %dx%d%s\n", depth * 2, "",
+                 c.getX(), c.getY(), c.getWidth(), c.getHeight(),
+                 c.isVisible() ? "" : "  (hidden)");
+
+    for (auto* child : c.getChildren())
+        dumpTree (*child, depth + 1);
 }
 } // namespace
 
@@ -35,7 +58,20 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
 
-    const std::string path = argc > 1 ? argv[1] : "cz101_editor.png";
+    std::string path = "cz101_editor.png";
+    int width = 1180;
+    int height = 720;
+    bool dumpTree_ = false;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+
+        if (arg == "--tree") { dumpTree_ = true; continue; }
+        if (i == 1)          { path = arg; continue; }
+        if (i == 2)          { width = std::atoi (argv[i]); continue; }
+        if (i == 3)          { height = std::atoi (argv[i]); continue; }
+    }
 
     cz101::CZ101Processor processor;
     processor.prepareToPlay (48000.0, 512);
@@ -54,7 +90,10 @@ int main (int argc, char** argv)
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (cz101::makeEditor (processor));
-    editor->setSize (1180, 720);
+    editor->setSize (width, height);
+
+    if (dumpTree_)
+        dumpTree (*editor, 0);
 
     juce::Image image (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     draw (image, *editor);
@@ -71,6 +110,6 @@ int main (int argc, char** argv)
 
     juce::PNGImageFormat png;
     png.writeImageToStream (image, stream);
-    std::printf ("wrote %s\n", file.getFullPathName().toRawUTF8());
+    std::printf ("wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), width, height);
     return 0;
 }

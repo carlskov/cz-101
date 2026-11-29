@@ -1,0 +1,87 @@
+# CZ-101 — repository state
+
+Written 29 nov 2026 after the UI layout fix. A snapshot of how the repo is
+organised, what state it was found in, and what was changed.
+
+## What this is
+
+A Casio CZ-101 clone as an audio plugin: eight voices of phase-distortion
+synthesis (band-limited triangle table read at a distorted phase, no filter),
+two-line patches, 8-step envelopes, stereo chorus. Builds as **VST3, AU and
+Standalone** on macOS with JUCE 9.0.6 (vendored in `third_party/JUCE`) and
+CMake.
+
+## Layout
+
+```
+src/dsp/            the engine, plain C++ (no JUCE), unit tested
+                    Patch.h — parameter model; PhaseDistortionOscillator,
+                    EnvelopeGenerator, Lfo, Voice, Chorus, SynthEngine
+src/                JUCE glue: Parameters (APVTS, all discrete steps),
+                    PresetManager (20 factory programs), PluginProcessor,
+                    PluginEditor, PluginEntry
+src/ui/             LookAndFeel (palette + printed look), Controls
+                    (SectionPanel, ParameterStrip, KnobStrip), LegendButton
+                    (flat printed keys + ProgramSelector), ScopeComponent
+tests/              cz101_tests — DSP suite (ctest)
+tools/render.cpp    cz101_render — offline renderer + engine sanity checks
+tools/screenshot.cpp cz101_screenshot — headless editor -> PNG (UI checks)
+```
+
+## Build trees
+
+| tree         | generator | state |
+|--------------|-----------|-------|
+| `build/`     | Xcode     | stale (28 nov 20:52), unused by the fix |
+| `build-make/`| Makefiles | **active** — all binaries, tests, artefacts |
+
+Targets: `CZ101_VST3`, `CZ101_AU`, `CZ101_Standalone`, `cz101_tests`,
+`cz101_render`, `cz101_screenshot`. `COPY_PLUGIN_AFTER_BUILD` installs the
+VST3 to `~/Library/Audio/Plug-Ins/VST3` and the AU to
+`~/Library/Audio/Plug-Ins/Components` on every build.
+
+```
+cmake -S . -B build-make -DCMAKE_BUILD_TYPE=Release
+cmake --build build-make -j8            # everything
+ctest --test-dir build-make -C Release  # DSP suite (1 test, passing)
+./build-make/cz101_screenshot out.png [width] [height] [--tree]
+```
+
+`--tree` prints the component tree with bounds (layout debugging); width and
+height default to the editor's 1180x720.
+
+## UI state: found broken, fixed 29 nov 2026
+
+**Symptom** (screenshot from the Standalone built 28 nov ~21:00): strips
+piled up and overlapping, giant value text, panels 2/3 empty, header elements
+clipped.
+
+**Two independent causes:**
+
+1. **`tools/screenshot.cpp` double-applied offsets.** `paintTree` recursed into
+   children while the parent's transform was still active *and* passed a
+   cumulative offset, so every hierarchy level above the leaf was translated
+   twice. The tree dump (also added that day, `--tree`) proved the editor's
+   actual component bounds were correct — the tool's rendering was the lie.
+   Fixed by translating once per level, relative to the parent, with the
+   parent's transform still active.
+
+2. **Editor header/panel arithmetic** in `src/PluginEditor.cpp`:
+   - `paint()` drew a 64px header band but `resized()` laid the header row out
+     as 40px, so the tone panel overlapped the gradient and hid the separator
+     line; the painted 196px wordmark overlapped the program LCD by ~8px.
+   - Panel heights came from a `0.52f` fraction of whatever height was left,
+     giving three different strip heights (60/82/70px at 720px tall) and
+     11px-tall `-`/`+` keys at the 960x600 minimum.
+   - The keyboard used a fixed 20px key width, leaving ~286px of dead space.
+
+   Both functions now share `headerHeight = 64` and the same logo geometry;
+   the three panels are equal thirds; `layoutStrips` places each strip
+   centred in its grid cell with the height clamped to 48..68px; the
+   `-`/`+` keys scale with the strip (18..30px tall); and the keyboard's key
+   width is derived from its width and the white-key count of its visible
+   range so the keys fill the row.
+
+**Verified** with headless renders at 960x600, 1180x720 and 1700x1000 (all
+clean: no overlap, no clipping, usable keys), `cz101_render` smoke checks
+passed, and `cz101_tests` passing. Plugin targets rebuilt and reinstalled.

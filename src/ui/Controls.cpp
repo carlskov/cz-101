@@ -81,10 +81,11 @@ void ParameterStrip::resized()
 {
     auto area = getLocalBounds();
     const int keyWidth = 24;
-    auto keys = area.removeFromRight (keyWidth * 2);
+    auto keys = area.removeFromRight (keyWidth * 2 + 2);
+    const int keyH = juce::jlimit (18, 30, area.getHeight() - 22);
 
-    increase.setBounds (keys.removeFromRight (keyWidth).reduced (1, 16));
-    decrease.setBounds (keys.reduced (1, 16));
+    increase.setBounds (keys.removeFromRight (keyWidth).withSizeKeepingCentre (keyWidth - 2, keyH));
+    decrease.setBounds (keys.withSizeKeepingCentre (keyWidth - 2, keyH));
 }
 
 void ParameterStrip::paint (juce::Graphics& g)
