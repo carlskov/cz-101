@@ -1,0 +1,74 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+namespace cz101
+{
+/** A single CZ-101 patch in the units printed on the instrument.
+
+    The tone section is two "lines". Each line's sine is phase distorted by its
+    own DCW amount and the lines are summed, which yields the eight CZ
+    waveforms: saw, square, pulse, double sine and their "sine"/resonant
+    variants. Time and level parameters use the 0-99 printed range.
+*/
+struct Patch
+{
+    struct Line
+    {
+        int wave = 0;    // 0 = saw, 1 = square, 2 = pulse (line 1 only)
+        int level = 99;  // 0..99 wave level
+        int dcw = 0;     // 0..99 phase distortion
+    };
+
+    Line line1 { 0, 99, 0 };
+    Line line2 { 1, 99, 0 };
+    bool resonance = false;
+
+    // DCA (volume) envelope
+    int dcaAttack = 0, dcaDecay = 30, dcaSustain = 60, dcaRelease = 40;
+    int dcaKeyFollow = 0;   // -3..+3
+    int dcaVelocity = 1;    // 0..3
+
+    // DCW (timbre) envelope
+    int dcwValue = 99;      // initial phase distortion
+    int dcwAttack = 0, dcwDecay = 60, dcwSustain = 20, dcwRelease = 40;
+    int dcwKeyFollow = 0;   // -3..+3
+    int dcwEnd = 0;         // 0..99 level the DCW envelope settles on
+
+    // Pitch modulation
+    int vibrato = 0;        // 0..99 depth
+    int vibratoDelay = 30;  // 0..99
+    int vibratoWave = 0;    // 0 = triangle, 1 = square
+    int pitchEnv = 0;       // 0..99 one-shot pitch sweep speed (0 = off)
+    int pitchEnvDir = 0;    // 0 = down, 1 = up
+
+    // Mix / misc
+    int modLevel = 0;       // 0 = off, else ring modulation depth
+    int noiseLevel = 0;     // 0 = off, else noise level
+    int detune = 50;        // 0..99, 50 = in tune
+};
+
+namespace pitchmath
+{
+    inline double noteToHz (int note) noexcept
+    {
+        return 440.0 * std::pow (2.0, (double) (note - 69) / 12.0);
+    }
+
+    /** Detune knob to cents (about +/- 100 cents at the extremes). */
+    inline double detuneCents (int detune) noexcept
+    {
+        const double n = ((double) detune - 50.0) / 50.0;
+        return 70.0 * n + 30.0 * n * n * n;
+    }
+
+    /** DCW value after the key follow has been applied. */
+    inline float dcwForNote (int dcw, int keyFollow, int note) noexcept
+    {
+        const float perSemitone = 0.5f * (float) keyFollow / 3.0f;
+        return std::clamp ((float) dcw + perSemitone * (float) (note - 60), 0.0f, 99.0f);
+    }
+}
+
+} // namespace cz101

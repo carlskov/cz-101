@@ -1,0 +1,258 @@
+#include "Parameters.h"
+
+namespace cz101
+{
+namespace
+{
+struct ParamInfo
+{
+    int id;
+    const char* name;
+    int minValue;
+    int maxValue;
+    int defaultValue;
+};
+
+// The CZ-101 parameter blocks. Levels and times keep the printed 0-99 ranges;
+// the waveform switches use their own choice lists (see switchText()).
+constexpr ParamInfo paramInfo[] =
+{
+    { pid::line1Wave,     "Line 1 Wave",    0,   2,  0 },
+    { pid::line1Level,    "Line 1 Level",   0,  99, 99 },
+    { pid::line2Wave,     "Line 2 Wave",    0,   1,  1 },
+    { pid::line2Level,    "Line 2 Level",   0,  99, 99 },
+    { pid::resonance,     "Resonance",      0,   1,  0 },
+    { pid::dcaAttack,     "DCA Attack",     0,  99,  0 },
+    { pid::dcaDecay,      "DCA Decay",      0,  99, 30 },
+    { pid::dcaSustain,    "DCA Sustain",    0,  99, 60 },
+    { pid::dcaRelease,    "DCA Release",    0,  99, 40 },
+    { pid::dcwValue,      "DCW",            0,  99, 99 },
+    { pid::dcwAttack,     "DCW Attack",     0,  99,  0 },
+    { pid::dcwDecay,      "DCW Decay",      0,  99, 60 },
+    { pid::dcwSustain,    "DCW Sustain",    0,  99, 20 },
+    { pid::dcwRelease,    "DCW Release",    0,  99, 40 },
+    { pid::dcwKeyFollow,  "DCW Key Follow", -3,   3,  0 },
+    { pid::dcwEnd,        "DCW End",        0,  99,  0 },
+    { pid::dcaKeyFollow,  "DCA Key Follow", -3,   3,  0 },
+    { pid::dcaVelocity,   "DCA Velocity",   0,   3,  1 },
+    { pid::vibrato,       "Vibrato",        0,  99,  0 },
+    { pid::vibratoDelay,  "Vibrato Delay",  0,  99, 30 },
+    { pid::vibratoWave,   "Vibrato Wave",   0,   1,  0 },
+    { pid::pitchEnv,      "Pitch Env",      0,  99,  0 },
+    { pid::pitchEnvDir,   "Pitch Env Dir",  0,   1,  0 },
+    { pid::modLevel,      "Mod",            0,  99,  0 },
+    { pid::noiseLevel,    "Noise",          0,  99,  0 },
+    { pid::detune,        "Detune",         0,  99, 50 },
+    { pid::chorus,        "Chorus",         0,  99, 40 },
+    { pid::outputLevel,   "Output",         0, 100, 80 },
+};
+
+const ParamInfo& info (int id)
+{
+    return paramInfo[(size_t) id];
+}
+
+bool isChoiceParameter (int id) noexcept
+{
+    return id == pid::line1Wave || id == pid::line2Wave || id == pid::resonance
+        || id == pid::vibratoWave || id == pid::pitchEnvDir;
+}
+
+juce::String choiceText (int id, int value)
+{
+    switch (id)
+    {
+        case pid::line1Wave:
+        {
+            static const char* names[] = { "SAW", "SQR", "PUL" };
+            return names[juce::jlimit (0, 2, value)];
+        }
+        case pid::line2Wave:     return value == 0 ? "SAW" : "SQR";
+        case pid::resonance:     return value == 0 ? "OFF" : "ON";
+        case pid::vibratoWave:   return value == 0 ? "TRI" : "SQR";
+        case pid::pitchEnvDir:   return value == 0 ? "DOWN" : "UP";
+        default:                 return {};
+    }
+}
+
+} // namespace
+
+juce::String Parameters::paramId (int id)
+{
+    switch (id)
+    {
+        case pid::line1Wave:     return "line1_wave";
+        case pid::line1Level:    return "line1_level";
+        case pid::line2Wave:     return "line2_wave";
+        case pid::line2Level:    return "line2_level";
+        case pid::resonance:     return "resonance";
+        case pid::dcaAttack:     return "dca_attack";
+        case pid::dcaDecay:      return "dca_decay";
+        case pid::dcaSustain:    return "dca_sustain";
+        case pid::dcaRelease:    return "dca_release";
+        case pid::dcwValue:      return "dcw_value";
+        case pid::dcwAttack:     return "dcw_attack";
+        case pid::dcwDecay:      return "dcw_decay";
+        case pid::dcwSustain:    return "dcw_sustain";
+        case pid::dcwRelease:    return "dcw_release";
+        case pid::dcwKeyFollow:  return "dcw_key_follow";
+        case pid::dcwEnd:        return "dcw_end";
+        case pid::dcaKeyFollow:  return "dca_key_follow";
+        case pid::dcaVelocity:   return "dca_velocity";
+        case pid::vibrato:       return "vibrato";
+        case pid::vibratoDelay:  return "vibrato_delay";
+        case pid::vibratoWave:   return "vibrato_wave";
+        case pid::pitchEnv:      return "pitch_env";
+        case pid::pitchEnvDir:   return "pitch_env_dir";
+        case pid::modLevel:      return "mod_level";
+        case pid::noiseLevel:    return "noise_level";
+        case pid::detune:        return "detune";
+        case pid::chorus:        return "chorus";
+        case pid::outputLevel:   return "output";
+        default:                 return {};
+    }
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+
+    for (const auto& p : paramInfo)
+    {
+        const juce::String id = Parameters::paramId (p.id);
+        const juce::String name = p.name;
+
+        if (isChoiceParameter (p.id))
+        {
+            juce::StringArray choices;
+
+            for (int v = p.minValue; v <= p.maxValue; ++v)
+                choices.add (choiceText (p.id, v));
+
+            layout.add (std::make_unique<juce::AudioParameterChoice> (
+                juce::ParameterID { id, 1 }, name, choices, p.defaultValue));
+        }
+        else
+        {
+            // Discrete integer parameter: every step is meaningful, so hosts
+            // and MIDI learn show the same numbers as the instrument.
+            layout.add (std::make_unique<juce::AudioParameterInt> (
+                juce::ParameterID { id, 1 }, name, p.minValue, p.maxValue, p.defaultValue));
+        }
+    }
+
+    return layout;
+}
+
+juce::String Parameters::valueText (int id, int value)
+{
+    const auto special = choiceText (id, value);
+
+    if (special.isNotEmpty())
+        return special;
+
+    switch (id)
+    {
+        case pid::dcaSustain:
+        case pid::dcwSustain:
+        case pid::dcaVelocity:
+        case pid::modLevel:
+        case pid::noiseLevel:
+        case pid::vibrato:
+        case pid::pitchEnv:
+            return value == 0 ? "OFF" : juce::String (value);
+        case pid::dcwKeyFollow:
+        case pid::dcaKeyFollow:
+            return (value > 0 ? "+" : "") + juce::String (value);
+        default:
+            return juce::String (value);
+    }
+}
+
+int Parameters::getInt (const juce::AudioProcessorValueTreeState& state, int id)
+{
+    if (const auto* value = state.getRawParameterValue (Parameters::paramId (id)))
+        return (int) std::lround (value->load());
+
+    return info (id).defaultValue;
+}
+
+Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
+{
+    Patch p;
+    p.line1.wave    = getInt (state, pid::line1Wave);
+    p.line1.level   = getInt (state, pid::line1Level);
+    p.line2.wave    = getInt (state, pid::line2Wave);
+    p.line2.level   = getInt (state, pid::line2Level);
+    p.resonance     = getInt (state, pid::resonance) != 0;
+    p.dcaAttack     = getInt (state, pid::dcaAttack);
+    p.dcaDecay      = getInt (state, pid::dcaDecay);
+    p.dcaSustain    = getInt (state, pid::dcaSustain);
+    p.dcaRelease    = getInt (state, pid::dcaRelease);
+    p.dcwValue      = getInt (state, pid::dcwValue);
+    p.dcwAttack     = getInt (state, pid::dcwAttack);
+    p.dcwDecay      = getInt (state, pid::dcwDecay);
+    p.dcwSustain    = getInt (state, pid::dcwSustain);
+    p.dcwRelease    = getInt (state, pid::dcwRelease);
+    p.dcwKeyFollow  = getInt (state, pid::dcwKeyFollow);
+    p.dcwEnd        = getInt (state, pid::dcwEnd);
+    p.dcaKeyFollow  = getInt (state, pid::dcaKeyFollow);
+    p.dcaVelocity   = getInt (state, pid::dcaVelocity);
+    p.vibrato       = getInt (state, pid::vibrato);
+    p.vibratoDelay  = getInt (state, pid::vibratoDelay);
+    p.vibratoWave   = getInt (state, pid::vibratoWave);
+    p.pitchEnv      = getInt (state, pid::pitchEnv);
+    p.pitchEnvDir   = getInt (state, pid::pitchEnvDir);
+    p.modLevel      = getInt (state, pid::modLevel);
+    p.noiseLevel    = getInt (state, pid::noiseLevel);
+    p.detune        = getInt (state, pid::detune);
+    return p;
+}
+
+void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& p)
+{
+    const auto set = [&state] (int id, int value)
+    {
+        if (auto* param = state.getParameter (paramId (id)))
+            param->setValueNotifyingHost (param->convertTo0to1 ((float) value));
+    };
+
+    set (pid::line1Wave, p.line1.wave);
+    set (pid::line1Level, p.line1.level);
+    set (pid::line2Wave, p.line2.wave);
+    set (pid::line2Level, p.line2.level);
+    set (pid::resonance, p.resonance ? 1 : 0);
+    set (pid::dcaAttack, p.dcaAttack);
+    set (pid::dcaDecay, p.dcaDecay);
+    set (pid::dcaSustain, p.dcaSustain);
+    set (pid::dcaRelease, p.dcaRelease);
+    set (pid::dcwValue, p.dcwValue);
+    set (pid::dcwAttack, p.dcwAttack);
+    set (pid::dcwDecay, p.dcwDecay);
+    set (pid::dcwSustain, p.dcwSustain);
+    set (pid::dcwRelease, p.dcwRelease);
+    set (pid::dcwKeyFollow, p.dcwKeyFollow);
+    set (pid::dcwEnd, p.dcwEnd);
+    set (pid::dcaKeyFollow, p.dcaKeyFollow);
+    set (pid::dcaVelocity, p.dcaVelocity);
+    set (pid::vibrato, p.vibrato);
+    set (pid::vibratoDelay, p.vibratoDelay);
+    set (pid::vibratoWave, p.vibratoWave);
+    set (pid::pitchEnv, p.pitchEnv);
+    set (pid::pitchEnvDir, p.pitchEnvDir);
+    set (pid::modLevel, p.modLevel);
+    set (pid::noiseLevel, p.noiseLevel);
+    set (pid::detune, p.detune);
+}
+
+Parameters::Parameters (juce::AudioProcessor& processor)
+    : apvts (processor, nullptr, "CZ101", createParameterLayout())
+{
+}
+
+const char* Parameters::paramName (int id) { return info (id).name; }
+int Parameters::minValue (int id) { return info (id).minValue; }
+int Parameters::maxValue (int id) { return info (id).maxValue; }
+int Parameters::defaultValue (int id) { return info (id).defaultValue; }
+
+} // namespace cz101

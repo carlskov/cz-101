@@ -1,0 +1,63 @@
+#include "Chorus.h"
+#include "Voice.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace cz101
+{
+/** The CZ-101 engine: eight voices, the patch-wide stereo chorus and master
+    level. Pure C++ (no JUCE) so it can be unit tested and rendered offline. */
+class SynthEngine
+{
+public:
+    static constexpr int numVoices = 8;
+
+    struct Status
+    {
+        int activeVoices = 0;
+        int heldNotes = 0;
+        int lastNote = 60;
+        float lastDcw = 0.0f;
+        float peakLevel = 0.0f;
+    };
+
+    SynthEngine();
+
+    void prepare (double sampleRate) noexcept;
+    void reset() noexcept;
+
+    /** Stores the patch; new notes pick it up (held notes are not disturbed). */
+    void setPatch (const Patch& newPatch) noexcept { patch = newPatch; }
+    const Patch& getPatch() const noexcept { return patch; }
+
+    void noteOn (int midiNote, float velocity) noexcept;
+    void noteOff (int midiNote) noexcept;
+    void allNotesOff() noexcept;
+
+    /** Master level, 0..1 where 1 is the nominal output. */
+    void setMasterLevel (float gain) noexcept { masterLevel = std::clamp (gain, 0.0f, 1.0f); }
+    void setChorusAmount (float amount) noexcept { chorus.setAmount (amount); }
+
+    void renderSample (float& left, float& right) noexcept;
+    Status getStatus() const noexcept { return status; }
+
+private:
+    int findVoiceForNoteOn (int midiNote) const noexcept;
+
+    std::array<Voice, numVoices> voices;
+    Patch patch;
+    Chorus chorus;
+    double sampleRate = 48000.0;
+    float masterLevel = 0.5f;
+    float smoothedMaster = 0.5f;
+    float smoothedMusic = 0.05f;
+    uint64_t noteCounter = 0;
+    uint64_t lastTriggered = 0;
+    float dcIn = 0.0f;
+    float dcOut = 0.0f;
+    Status status;
+};
+
+} // namespace cz101

@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(CZ101 VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Keep the DSP test loop fast even in Debug builds.
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O1")
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt")
+    message(FATAL_ERROR "JUCE not found. Run: git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git third_party/JUCE")
+endif()
+
+add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
+
+# ---------------------------------------------------------------------------
+# Synthesis engine: plain C++, no JUCE. Unit tested and rendered offline.
+# ---------------------------------------------------------------------------
+add_library(cz101_dsp STATIC
+    src/dsp/EnvelopeGenerator.cpp
+    src/dsp/Lfo.cpp
+    src/dsp/PhaseDistortionOscillator.cpp
+    src/dsp/SynthEngine.cpp
+    src/dsp/Voice.cpp)
+target_include_directories(cz101_dsp PUBLIC src)
+target_compile_options(cz101_dsp PRIVATE -Wall -Wextra)
+
+# ---------------------------------------------------------------------------
+# JUCE code shared by the plugin, the desktop app and the preset tools.
+# ---------------------------------------------------------------------------
+add_library(cz101_shared STATIC
+    src/Parameters.cpp
+    src/PresetManager.cpp
+    src/PluginProcessor.cpp
+    src/PluginEditor.cpp
+    src/ui/LookAndFeel.cpp
+    src/ui/Controls.cpp
+    src/ui/LegendButton.cpp
+    src/ui/ScopeComponent.cpp)
+target_include_directories(cz101_shared PUBLIC src)
+target_link_libraries(cz101_shared PUBLIC
+    cz101_dsp
+    juce::juce_audio_utils
+    juce::juce_dsp)
+target_compile_definitions(cz101_shared PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+
+# The VST3 plugin (also builds AU and Standalone on macOS).
+juce_add_plugin(CZ101
+    FORMATS VST3 AU Standalone
+    COMPANY_NAME "CZ101 Audio"
+    BUNDLE_ID "com.cz101audio.cz101"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD TRUE
+    PLUGIN_MANUFACTURER_CODE CzAa
+    PLUGIN_CODE Cz01
+    PRODUCT_NAME "CZ101"
+    VST3_CATEGORIES "Instrument"
+    AU_MAIN_TYPE "kAudioUnitType_MusicDevice")
+target_sources(CZ101 PRIVATE src/PluginEntry.cpp)
+target_link_libraries(CZ101 PRIVATE cz101_shared)
+juce_generate_juce_header(CZ101)
+
+# Offline engine smoke test / demo renderer (no JUCE needed).
+add_executable(cz101_render tools/render.cpp)
+target_link_libraries(cz101_render PRIVATE cz101_dsp)
+
+# Renders the editor to a PNG for UI checks without opening a window.
+add_executable(cz101_screenshot tools/screenshot.cpp)
+target_link_libraries(cz101_screenshot PRIVATE cz101_shared)
+target_compile_definitions(cz101_screenshot PRIVATE CZ101_NO_PLUGIN_ENTRY=1 JUCE_STANDALONE_APPLICATION=1)
+
+enable_testing()
+add_subdirectory(tests)

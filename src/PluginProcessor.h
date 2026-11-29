@@ -1,0 +1,85 @@
+#pragma once
+
+#include "Parameters.h"
+#include "PresetManager.h"
+#include "dsp/SynthEngine.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <array>
+#include <atomic>
+
+namespace cz101
+{
+/** Lock-free ring of output samples feeding the editor's scope. */
+struct ScopeFifo
+{
+    static constexpr int size = 1024;
+    std::array<float, size> samples {};
+    std::atomic<int> writePos { 0 };
+
+    void push (float value) noexcept
+    {
+        const int pos = writePos.load (std::memory_order_relaxed);
+        samples[(size_t) pos] = value;
+        writePos.store ((pos + 1) & (size - 1), std::memory_order_relaxed);
+    }
+};
+
+class CZ101Processor final : public juce::AudioProcessor
+{
+public:
+    CZ101Processor();
+    ~CZ101Processor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    using AudioProcessor::processBlock;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "CZ101"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 8.0; }
+
+    int getNumPrograms() override { return (int) PresetManager::factoryPrograms().size(); }
+    int getCurrentProgram() override { return presetManager.getCurrentIndex(); }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
+    PresetManager& presets() noexcept { return presetManager; }
+    ScopeFifo& scope() noexcept { return scopeFifo; }
+    const ScopeFifo& scope() const noexcept { return scopeFifo; }
+    juce::MidiKeyboardState& keyboard() noexcept { return keyboardState; }
+
+    SynthEngine::Status getEngineStatus() const noexcept { return engine.getStatus(); }
+    Patch getCurrentPatch() const noexcept { return patchSnapshot.load (std::memory_order_relaxed); }
+
+private:
+    Parameters parametersState;
+    juce::AudioProcessorValueTreeState& apvts;
+    PresetManager presetManager;
+
+    SynthEngine engine;
+    std::atomic<Patch> patchSnapshot;
+    ScopeFifo scopeFifo;
+    juce::MidiKeyboardState keyboardState;
+    double currentSampleRate = 44100.0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ101Processor)
+};
+
+/** Implemented in PluginEditor.cpp, so the shared code does not need the UI. */
+juce::AudioProcessorEditor* makeEditor (CZ101Processor&);
+
+} // namespace cz101

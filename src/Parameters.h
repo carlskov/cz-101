@@ -1,0 +1,64 @@
+#pragma once
+
+#include "dsp/Patch.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+namespace cz101
+{
+/** Parameter ids. The CZ-101 front panel is a grid of block parameters, each
+    stepping through a fixed list of values, so every plugin parameter is a
+    discrete 0..N-1 switch with meaningful text ("SAW", "PSU-SAW", "ON"). */
+namespace pid
+{
+enum
+{
+    // The two oscillator lines (the eight waveforms are built from these)
+    line1Wave = 0,      // SAW, SQR, PUL
+    line1Level,         // 0..99
+    line2Wave,          // SAW, SQR
+    line2Level,         // 0..99
+    resonance,          // OFF / ON
+
+    dcaAttack, dcaDecay, dcaSustain, dcaRelease,
+    dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwKeyFollow, dcwEnd,
+    dcaKeyFollow, dcaVelocity,
+    vibrato, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir,
+    modLevel, noiseLevel, detune,
+    chorus, outputLevel,
+
+    numParams
+};
+} // namespace pid
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+class Parameters
+{
+public:
+    explicit Parameters (juce::AudioProcessor& processor);
+
+    juce::AudioProcessorValueTreeState& state() noexcept { return apvts; }
+
+    Patch readPatch() const { return readPatch (apvts); }
+    static Patch readPatch (const juce::AudioProcessorValueTreeState& state);
+
+    void applyPatch (const Patch& patch) { applyPatch (apvts, patch); }
+    static void applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& patch);
+
+    static int getInt (const juce::AudioProcessorValueTreeState& state, int id);
+
+    static juce::String paramId (int id);
+    static const char* paramName (int id);
+    static int minValue (int id);
+    static int maxValue (int id);
+    static int defaultValue (int id);
+    static juce::String valueText (int id, int value);
+
+private:
+    juce::AudioProcessorValueTreeState apvts;
+};
+
+inline juce::String idString (int id) { return Parameters::paramId (id); }
+
+} // namespace cz101

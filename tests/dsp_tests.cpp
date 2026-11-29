@@ -1,0 +1,301 @@
+#include "Test.h"
+
+#include "dsp/EnvelopeGenerator.h"
+#include "dsp/Lfo.h"
+#include "dsp/PhaseDistortionOscillator.h"
+#include "dsp/SynthEngine.h"
+
+namespace
+{
+constexpr double sr = 48000.0;
+
+std::vector<float> renderOscillator (float amount, int wave, double freq, int numSamples = 48000)
+{
+    cz101::PhaseDistortionOscillator osc;
+    osc.setSmoothing (1.0e6, sr);
+    osc.primeAmount (amount);
+    osc.reset();
+    std::vector<float> out ((size_t) numSamples);
+
+    for (auto& s : out)
+        s = osc.process (freq, amount, (cz101::PhaseDistortionOscillator::Wave) wave, 1.0f, sr);
+
+    return out;
+}
+
+double rms (const std::vector<float>& x)
+{
+    double sum = 0.0;
+    for (auto s : x) sum += (double) s * s;
+    return std::sqrt (sum / (double) std::max<size_t> (1, x.size()));
+}
+
+double bin (const std::vector<float>& x, double freq)
+{
+    double re = 0.0, im = 0.0;
+    const double twoPi = 6.283185307179586;
+
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double ph = twoPi * freq * (double) i / sr;
+        re += (double) x[i] * std::cos (ph);
+        im += (double) x[i] * std::sin (ph);
+    }
+
+    return 2.0 * std::sqrt (re * re + im * im) / (double) x.size();
+}
+
+double maxAmplitude (const std::vector<float>& x)
+{
+    double m = 0.0;
+    for (auto s : x) m = std::max (m, (double) std::abs (s));
+    return m;
+}
+} // namespace
+
+// ---- Oscillator ------------------------------------------------------------
+
+TEST_CASE (oscillator_dcw_zero_is_a_sine_at_unit_rms)
+{
+    const auto x = renderOscillator (0.0f, 0, 220.0);
+    CHECK_NEAR (rms (x), 0.35355, 0.02);
+    CHECK (bin (x, 440.0) < 0.001);     // a sine has no harmonics
+}
+
+TEST_CASE (oscillator_dcw_99_is_bright)
+{
+    const auto x = renderOscillator (99.0f, 0, 220.0);
+    CHECK (bin (x, 220.0) > 0.1);       // fundamental
+    CHECK (bin (x, 440.0) > 0.1);       // second harmonic
+    CHECK (bin (x, 660.0) > 0.03);      // third harmonic
+    CHECK (rms (x) > 0.2);    // full saw shape
+}
+
+TEST_CASE (oscillator_shapes_stay_in_range)
+{
+    const auto square = renderOscillator (99.0f, 1, 220.0);
+    const auto pulse = renderOscillator (99.0f, 2, 220.0);
+
+    CHECK (rms (square) > 0.05);
+    CHECK (rms (pulse) > 0.01);
+    CHECK (maxAmplitude (square) < 0.6);
+    CHECK (maxAmplitude (pulse) < 0.6);
+}
+
+TEST_CASE (oscillator_frequency_is_exact)
+{
+    const auto x = renderOscillator (50.0f, 0, 100.0);
+    CHECK (bin (x, 100.0) > bin (x, 95.0));
+    CHECK (bin (x, 100.0) > bin (x, 105.0));
+}
+
+TEST_CASE (oscillator_amount_is_continuous)
+{
+    // Sweeping the amount must not produce steps or NaNs.
+    cz101::PhaseDistortionOscillator osc;
+    osc.setSmoothing (400.0, sr);
+    float previous = 0.0f;
+    double maxJump = 0.0;
+
+    for (int i = 0; i < (int) sr; ++i)
+    {
+        const float amount = 99.0f * (float) i / (float) sr;
+        const float v = osc.process (110.0, amount, cz101::PhaseDistortionOscillator::Wave::Saw, 1.0f, sr);
+        CHECK (! std::isnan (v));
+        maxJump = std::max (maxJump, (double) std::abs (v - previous));
+        previous = v;
+    }
+
+    CHECK (maxJump < 0.1);
+}
+
+// ---- Envelopes -------------------------------------------------------------
+
+TEST_CASE (envelope_attack_decay_sustain_release)
+{
+    cz101::EnvelopeGenerator eg;
+    eg.setSampleRate (sr);
+    eg.setAttackPeakFraction (1.0f);
+    eg.start();
+
+    float peak = 0.0f;
+    const int attackSamples = (int) (cz101::EnvelopeGenerator::secondsForTime (10.0f, 0.0008, 4.0) * sr);
+
+    for (int i = 0; i < attackSamples; ++i)
+        peak = std::max (peak, eg.process (10.0f, 20.0f, 50.0f));
+
+    CHECK_NEAR (peak, 1.0, 0.01);
+
+    for (int i = 0; i < (int) (1.0 * sr); ++i)
+        eg.process (10.0f, 20.0f, 50.0f);
+
+    CHECK_NEAR (eg.getValue(), 0.5, 0.02);
+    CHECK (eg.getStage() == cz101::EnvelopeGenerator::Stage::Sustain);
+
+    eg.release (20.0f);
+    CHECK (eg.isReleasing());
+
+    int count = 0;
+    while (! eg.isIdle() && count < (int) (15.0 * sr))
+    {
+        eg.process (10.0f, 20.0f, 50.0f);
+        ++count;
+    }
+
+    CHECK (eg.isIdle());
+    CHECK_NEAR (eg.getValue(), 0.0, 1.0e-6);
+}
+
+TEST_CASE (envelope_times_are_monotonic)
+{
+    double previous = 0.0;
+
+    for (int t = 0; t <= 99; ++t)
+    {
+        const double seconds = cz101::EnvelopeGenerator::secondsForTime ((float) t, 0.0008, 4.0);
+        CHECK (seconds >= previous);
+        previous = seconds;
+    }
+}
+
+TEST_CASE (lfo_vibrato_delay_and_rate)
+{
+    CHECK (cz101::Lfo::rateHz (0) < 1.0);
+    CHECK (cz101::Lfo::rateHz (99) > 10.0);
+    CHECK_NEAR (cz101::Lfo::delaySeconds (0), 0.0, 1.0e-9);
+    CHECK (cz101::Lfo::delaySeconds (99) > 3.0);
+
+    cz101::Lfo lfo;
+    lfo.setSampleRate (sr);
+    lfo.setRate (50);
+    lfo.noteOn();
+
+    float early = 0.0f;
+
+    for (int i = 0; i < (int) (0.5 * sr); ++i)
+        early = std::max (early, std::abs (lfo.next (60)));
+
+    CHECK_NEAR (early, 0.0, 1.0e-6);   // still inside the delay
+
+    float later = 0.0f;
+
+    for (int i = 0; i < (int) (4.0 * sr); ++i)
+        later = std::max (later, std::abs (lfo.next (60)));
+
+    CHECK (later > 0.5f);              // fully faded in
+}
+
+// ---- Engine ----------------------------------------------------------------
+
+TEST_CASE (engine_note_sounds_and_releases_to_silence)
+{
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+    cz101::Patch p;
+    p.dcaAttack = 0; p.dcaDecay = 10; p.dcaSustain = 0; p.dcaRelease = 0;
+    engine.setPatch (p);
+    engine.setMasterLevel (0.6f);
+
+    std::vector<float> left (48000 * 3), right (left.size());
+    engine.noteOn (60, 1.0f);
+
+    for (size_t i = 0; i < left.size(); ++i)
+        engine.renderSample (left[i], right[i]);
+
+    const double peak = maxAmplitude (left);
+    CHECK (peak > 0.01);
+    CHECK (peak < 1.0);
+
+    std::vector<float> tail (left.end() - 4000, left.end());
+    CHECK_NEAR (maxAmplitude (tail), 0.0, 1.0e-4);
+}
+
+TEST_CASE (engine_voice_stealing_never_exceeds_eight)
+{
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+    cz101::Patch p;
+    p.dcaRelease = 99;
+    engine.setPatch (p);
+
+    for (int i = 0; i < 20; ++i)
+        engine.noteOn (48 + i, 1.0f);
+
+    float l = 0.0f, r = 0.0f;
+    for (int i = 0; i < 1000; ++i)
+        engine.renderSample (l, r);
+
+    CHECK (engine.getStatus().activeVoices == 8);
+}
+
+TEST_CASE (engine_note_off_stops_the_voice)
+{
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+    cz101::Patch p;
+    p.dcaRelease = 0;
+    engine.setPatch (p);
+    engine.noteOn (64, 1.0f);
+
+    float l = 0.0f, r = 0.0f;
+    for (int i = 0; i < 4800; ++i)
+        engine.renderSample (l, r);
+
+    engine.noteOff (64);
+
+    for (int i = 0; i < (int) sr; ++i)
+        engine.renderSample (l, r);
+
+    CHECK (engine.getStatus().activeVoices == 0);
+}
+
+TEST_CASE (engine_ring_modulation_stays_in_range)
+{
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+    cz101::Patch p;
+    p.line1.wave = 2; p.modLevel = 99;
+    p.dcaSustain = 99; p.dcaDecay = 99;
+    engine.setPatch (p);
+    engine.noteOn (69, 1.0f);
+
+    std::vector<float> left (24000), right (24000);
+    for (size_t i = 0; i < left.size(); ++i)
+        engine.renderSample (left[i], right[i]);
+
+    CHECK (rms (left) > 1.0e-4);
+    CHECK (maxAmplitude (left) < 2.0);
+}
+
+TEST_CASE (engine_output_is_deterministic)
+{
+    const auto run = []
+    {
+        cz101::SynthEngine engine;
+        engine.prepare (sr);
+        cz101::Patch p;
+        p.resonance = true; p.noiseLevel = 30; p.modLevel = 40;
+        engine.setPatch (p);
+        engine.noteOn (57, 0.8f);
+        std::vector<float> out (48000);
+        float r = 0.0f;
+        for (auto& s : out) engine.renderSample (s, r);
+        return out;
+    };
+
+    CHECK (run() == run());
+}
+
+// ---- Patch math ------------------------------------------------------------
+
+TEST_CASE (pitchmath_helpers)
+{
+    CHECK_NEAR (cz101::pitchmath::noteToHz (69), 440.0, 0.01);
+    CHECK_NEAR (cz101::pitchmath::noteToHz (81), 880.0, 0.01);
+    CHECK_NEAR (cz101::pitchmath::detuneCents (50), 0.0, 1.0e-9);
+    CHECK (cz101::pitchmath::detuneCents (99) > 0.0);
+    CHECK (cz101::pitchmath::detuneCents (0) < 0.0);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 0, 60), 50.0, 1.0e-6);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 3, 72), 56.0, 1.0e-6);
+    CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 3, 90), 99.0, 1.0e-6);
+}

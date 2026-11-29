@@ -1,0 +1,69 @@
+#pragma once
+
+#include "EnvelopeGenerator.h"
+#include "Lfo.h"
+#include "Patch.h"
+#include "PhaseDistortionOscillator.h"
+#include "WhiteNoise.h"
+
+namespace cz101
+{
+/** One CZ voice.
+
+    Line 1 is the carrier: a sine phase distorted by the DCW envelope and its
+    key-followed DCW value. Line 2 is a second sine read at the same (bent)
+    phase - so line 1's distortion shapes it - multiplied by its own level and
+    possibly detuned.
+
+    Which of the eight waveforms results depends on the two lines:
+      line1 = pulse + line2        -> pulse-sine
+      line1 = saw + line2 = saw    -> saw-sine (very bright, the famous one)
+      line1 = saw + line2 = square -> square-sine / separate lines
+      resonance on                 -> resonant (C-shaped) line from line 1
+    Ring modulation multiplies the two lines, noise is added afterwards.
+*/
+class Voice
+{
+public:
+    void prepare (double newSampleRate) noexcept;
+    void setPatch (const Patch& newPatch) noexcept;
+
+    void start (int midiNote, float velocity, uint64_t order) noexcept;
+    void release() noexcept;
+
+    /** Adds one sample to `outMono` and advances the envelopes. */
+    void renderInto (float& outMono) noexcept;
+
+    bool isActive() const noexcept { return dca.getStage() != EnvelopeGenerator::Stage::Idle; }
+    bool isReleasing() const noexcept { return dca.isReleasing(); }
+    bool isHeld() const noexcept { return held; }
+    int getNote() const noexcept { return note; }
+    uint64_t getStartOrder() const noexcept { return startOrder; }
+    float getDcwValue() const noexcept { return lastDcw; }
+
+private:
+    PhaseDistortionOscillator osc1;
+    PhaseDistortionOscillator osc2;
+
+    EnvelopeGenerator dca;
+    EnvelopeGenerator dcw;
+    Lfo vibrato;
+    WhiteNoise noise;
+
+    Patch patch;
+    double sampleRate = 48000.0;
+    double frequency = 440.0;
+    double pitchEnvDuration = 0.0;
+    double pitchEnvProgress = 1.0;
+    int note = 60;
+    uint64_t startOrder = 0;
+    float gain = 0.0f;
+    float smoothedGain = 0.0f;
+    float ringLevel = 0.0f;
+    float noiseLevel = 0.0f;
+    float line2Ratio = 1.0f;
+    float lastDcw = 0.0f;
+    bool held = false;
+};
+
+} // namespace cz101

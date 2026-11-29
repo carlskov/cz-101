@@ -1,0 +1,147 @@
+#include "SynthEngine.h"
+
+namespace cz101
+{
+SynthEngine::SynthEngine()
+{
+    prepare (48000.0);
+}
+
+void SynthEngine::prepare (double newSampleRate) noexcept
+{
+    sampleRate = newSampleRate;
+
+    for (auto& v : voices)
+    {
+        v.prepare (sampleRate);
+        v.setPatch (patch);
+    }
+
+    chorus.prepare (sampleRate);
+    dcIn = dcOut = 0.0f;
+}
+
+void SynthEngine::reset() noexcept
+{
+    for (auto& v : voices)
+        v.prepare (sampleRate);
+
+    chorus.reset();
+    noteCounter = 0;
+    lastTriggered = 0;
+    smoothedMusic = 0.0f;
+    status = Status {};
+}
+
+int SynthEngine::findVoiceForNoteOn (int midiNote) const noexcept
+{
+    for (int i = 0; i < numVoices; ++i)
+        if (! voices[(size_t) i].isActive())
+            return i;                              // a free voice
+
+    for (int i = 0; i < numVoices; ++i)
+        if (voices[(size_t) i].isReleasing() && voices[(size_t) i].getNote() == midiNote)
+            return i;                              // same note, still releasing
+
+    int best = -1;
+    uint64_t bestOrder = UINT64_MAX;
+
+    for (int i = 0; i < numVoices; ++i)
+    {
+        const auto& v = voices[(size_t) i];
+
+        if (v.isReleasing() && v.getStartOrder() < bestOrder)
+        {
+            bestOrder = v.getStartOrder();
+            best = i;                              // oldest released voice
+        }
+    }
+
+    if (best >= 0)
+        return best;
+
+    best = 0;
+
+    for (int i = 1; i < numVoices; ++i)
+        if (voices[(size_t) i].getStartOrder() < voices[(size_t) best].getStartOrder())
+            best = i;                              // oldest voice overall
+
+    return best;
+}
+
+void SynthEngine::noteOn (int midiNote, float velocity) noexcept
+{
+    const int index = findVoiceForNoteOn (midiNote);
+    auto& v = voices[(size_t) index];
+    v.setPatch (patch);
+    lastTriggered = ++noteCounter;
+    v.start (midiNote, velocity, lastTriggered);
+    status.lastNote = midiNote;
+}
+
+void SynthEngine::noteOff (int midiNote) noexcept
+{
+    for (auto& v : voices)
+        if (v.isActive() && v.isHeld() && v.getNote() == midiNote)
+            v.release();
+}
+
+void SynthEngine::allNotesOff() noexcept
+{
+    for (auto& v : voices)
+        if (v.isActive())
+            v.release();
+}
+
+void SynthEngine::renderSample (float& left, float& right) noexcept
+{
+    float mono = 0.0f;
+    int active = 0;
+    int held = 0;
+    float dcw = 0.0f;
+
+    for (auto& v : voices)
+    {
+        if (! v.isActive())
+            continue;
+
+        v.renderInto (mono);
+        ++active;
+        held += v.isHeld() ? 1 : 0;
+
+        if (v.getStartOrder() == lastTriggered)
+            dcw = v.getDcwValue();
+    }
+
+    // Gentle DC blocker: ring modulation and the resonant shapes are not
+    // always symmetric around zero.
+    const float blocked = mono - dcIn + 0.9995f * dcOut;
+    dcIn = mono;
+    dcOut = blocked;
+
+    // Loudness follows the polyphony: one note passes at unity and the gain
+    // falls smoothly as voices join, so an eight-note chord stays roughly as
+    // loud as a single note.
+    const float targetMusic = active > 0 ? 1.0f / (1.0f + 0.45f * (float) (active - 1)) : 0.0f;
+    smoothedMusic += 0.03f * (targetMusic - smoothedMusic);
+    const float music = blocked * smoothedMusic;
+
+    float wetL = 0.0f;
+    float wetR = 0.0f;
+    chorus.process (music, wetL, wetR);
+
+    smoothedMaster += 0.01f * (masterLevel - smoothedMaster);
+
+    // Soft saturation: keeps the output strictly inside +/-1 without a hard
+    // clip (the resonant and ring-modulated shapes can peak above unity).
+    left = std::tanh (1.15f * (music + 1.5f * wetL) * smoothedMaster) * 0.9f;
+    right = std::tanh (1.15f * (music + 1.5f * wetR) * smoothedMaster) * 0.9f;
+
+    status.activeVoices = active;
+    status.heldNotes = held;
+    status.lastDcw = dcw;
+    const float absLevel = std::max (std::abs (left), std::abs (right));
+    status.peakLevel = std::max (absLevel, status.peakLevel * 0.9995f);
+}
+
+} // namespace cz101
