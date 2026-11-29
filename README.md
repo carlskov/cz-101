@@ -71,10 +71,10 @@ switches, so hosts, MIDI learn and automation show the same values:
 # JUCE 9 (once)
 git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git third_party/JUCE
 
-# Plugin (VST3 + AU) and the test suite
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target CZ101_VST3 cz101_tests -j8
-ctest --test-dir build -C Release --output-on-failure
+# Plugin (VST3 + AU + Standalone) and the test suite
+cmake -G "Unix Makefiles" -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target CZ101_VST3 cz101_tests -j8
+ctest --test-dir build --output-on-failure
 ```
 
 `COPY_PLUGIN_AFTER_BUILD` installs the build to `~/Library/Audio/Plug-Ins/VST3`
@@ -106,5 +106,5 @@ cmake --build build --target cz101_screenshot
 
 The panel follows the instrument: three numbered blocks of parameter strips
 (each with the printed value and the − / + selector keys), a program selector
-with the 20 factory programs, an LCD-style scope, chorus/output sliders and a
+with the 19 factory programs, an LCD-style scope, chorus/output sliders and a
 playable keyboard. Program selection also works through the host's program list.

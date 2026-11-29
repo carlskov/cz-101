@@ -18,12 +18,13 @@ src/dsp/            the engine, plain C++ (no JUCE), unit tested
                     Patch.h — parameter model; PhaseDistortionOscillator,
                     EnvelopeGenerator, Lfo, Voice, Chorus, SynthEngine
 src/                JUCE glue: Parameters (APVTS, all discrete steps),
-                    PresetManager (20 factory programs), PluginProcessor,
+                    PresetManager (19 factory programs), PluginProcessor,
                     PluginEditor, PluginEntry
 src/ui/             LookAndFeel (palette + printed look), Controls
                     (SectionPanel, ParameterStrip, KnobStrip), LegendButton
                     (flat printed keys + ProgramSelector), ScopeComponent
-tests/              cz101_tests — DSP suite (ctest)
+tests/              cz101_tests — 21 cases: DSP suite + plugin-layer
+                    round-trips (parameters, presets, state, editor) (ctest)
 tools/render.cpp    cz101_render — offline renderer + engine sanity checks
 tools/screenshot.cpp cz101_screenshot — headless editor -> PNG (UI checks)
 ```
@@ -37,13 +38,14 @@ tools/screenshot.cpp cz101_screenshot — headless editor -> PNG (UI checks)
 
 Targets: `CZ101_VST3`, `CZ101_AU`, `CZ101_Standalone`, `cz101_tests`,
 `cz101_render`, `cz101_screenshot`. `COPY_PLUGIN_AFTER_BUILD` installs the
-VST3 to `~/Library/Audio/Plug-Ins/VST3` and the AU to
-`~/Library/Audio/Plug-Ins/Components` on every build.
+VST3 to `~/Library/Audio/Plug-Ins/VST3`, the AU to
+`~/Library/Audio/Plug-Ins/Components` on every build. The installed AU passes
+`auval -v aumu Cz01 CzAa`.
 
 ```
-cmake -S . -B build-make -DCMAKE_BUILD_TYPE=Release
+cmake -G "Unix Makefiles" -S . -B build-make -DCMAKE_BUILD_TYPE=Release
 cmake --build build-make -j8            # everything
-ctest --test-dir build-make -C Release  # DSP suite (1 test, passing)
+ctest --test-dir build-make             # 21 test cases, all passing
 ./build-make/cz101_screenshot out.png [width] [height] [--tree]
 ```
 

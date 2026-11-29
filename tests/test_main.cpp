@@ -1,5 +1,7 @@
 #include "Test.h"
 
+#include <juce_events/juce_events.h>
+
 namespace testing
 {
 int& failureCount()
@@ -11,6 +13,9 @@ int& failureCount()
 
 int main()
 {
+    // Timers, APVTS async updates and the editor all need the message manager.
+    const juce::ScopedJuceInitialiser_GUI guiInitialiser;
+
     int passed = 0;
 
     for (const auto& test : testing::registry())
