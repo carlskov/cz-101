@@ -1,7 +1,7 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `83a090f`)
-> Status: 52/52 tests + MAME verification passing, clean working tree
+> Last updated: 2026-12-23 (commit `e2aecb0`)
+> Status: 52/52 tests + 14/14 render checks + MAME verification passing, clean working tree
 
 ## Project Goal
 
@@ -30,10 +30,9 @@ cmake --build build-make -j8                    # full build (VST3+AU+Standalone
 Installs to `~/Library/Audio/Plug-Ins/VST3/CZ101.vst3` and
 `~/Library/Audio/Plug-Ins/Components/CZ101.component` automatically.
 
-**Pre-existing failure:** `cz101_render` reports "envelope releases to silence"
-FAIL — this predates the 8-stage work (the render tool sets `dcaAttack=0`
-which after the rate-direction fix means 4 seconds, longer than the 1.5s
-render window). Not caused by recent changes.
+**All render checks pass** (14/14). The pre-existing "envelope releases to
+silence" failure was fixed in commit `1de9654` (render tool used
+`dcaAttack=0` which is 4s after the rate-direction fix).
 
 ## Current State
 
@@ -250,17 +249,17 @@ without adding APVTS parameters.
 2. **~~AB verification~~ STRONG.** Math formulas (182,783 checks),
    chip-level audio (21/21 correlation=1.0000), MAME ROMs booting.
 
-3. **End step editing UI.** Currently end step is read-only from ROM
-   presets. Could add shift+click or a modifier to set end step.
+3. **~~End step editing UI~~ DONE.** Shift+click on any step in the
+   envelope displays sets the end step. Full 8-stage editing now
+   supports: select, drag rate/level, scroll fine-tune, right-click
+   sustain, shift+click end step.
 
-4. **Full MAME audio comparison.** ROMs are set up and MAME boots the
-   CZ-101. Triggering notes for audio capture requires either manual
-   interaction or MIDI routing setup. The infrastructure is in place.
+4. **~~cz101_render failure~~ FIXED.** All 14 render checks pass.
 
-5. **Fix pre-existing `cz101_render` failure.** "envelope releases to
-   silence" check fails because the render tool sets `dcaAttack=0`
-   (4 seconds after rate-direction fix) — longer than the 1.5s render
-   window. Update the render tool's test parameters.
+5. **Full MAME audio comparison** (optional). ROMs are set up and MAME
+   boots the CZ-101. Triggering notes for audio capture requires either
+   manual interaction or MIDI routing setup. Core verification is already
+   strong without this.
 
 ## Test Coverage
 
