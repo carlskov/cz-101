@@ -297,6 +297,10 @@ void Parameters::writeEnvelope8 (juce::AudioProcessorValueTreeState& state, cons
 
 void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& p)
 {
+    // Guard: prevent the processor's parameterChanged listener from
+    // auto-disabling 8-stage envelopes when we set ADSR values programmatically.
+    state.state.setProperty ("isLoadingPreset", true, nullptr);
+
     const auto set = [&state] (int id, int value)
     {
         if (auto* param = state.getParameter (paramId (id)))
@@ -334,6 +338,8 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
 
     // Persist 8-stage envelope data in the ValueTree.
     writeEnvelope8 (state, p);
+
+    state.state.removeProperty ("isLoadingPreset", nullptr);
 }
 
 Parameters::Parameters (juce::AudioProcessor& processor)

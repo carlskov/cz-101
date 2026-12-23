@@ -14,8 +14,70 @@ CZ101Processor::CZ101Processor()
     engine.setPatch (Parameters::readPatch (apvts));
     patchSnapshot.store (Parameters::readPatch (apvts));
 
+    // Listen for ADSR envelope param changes to auto-disable 8-stage mode.
+    for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
+                            "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
+                            "dcw_release", "dcw_end",
+                            "pitch_env", "pitch_env_dir" })
+        apvts.addParameterListener (id, this);
+
     // Start on the first factory program.
     presetManager.loadProgram (0);
+}
+
+CZ101Processor::~CZ101Processor()
+{
+    for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
+                            "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
+                            "dcw_release", "dcw_end",
+                            "pitch_env", "pitch_env_dir" })
+        apvts.removeParameterListener (id, this);
+}
+
+void CZ101Processor::parameterChanged (const juce::String& parameterID, float newValue)
+{
+    // Skip if we're in the middle of a preset load (applyPatch sets ADSR
+    // approximation values programmatically — those shouldn't disable env8).
+    if ((bool) apvts.state.getProperty ("isLoadingPreset", false))
+        return;
+
+    // Map the changed parameter to the envelope it belongs to. When the user
+    // tweaks an ADSR envelope param while 8-stage mode is active, disable the
+    // corresponding 8-stage envelope so the ADSR path takes over.
+    enum class EnvTarget { none, dca, dcw, dco };
+    EnvTarget target = EnvTarget::none;
+
+    if (parameterID == "dca_attack" || parameterID == "dca_decay"
+        || parameterID == "dca_sustain" || parameterID == "dca_release")
+        target = EnvTarget::dca;
+    else if (parameterID == "dcw_value" || parameterID == "dcw_attack"
+             || parameterID == "dcw_decay" || parameterID == "dcw_sustain"
+             || parameterID == "dcw_release" || parameterID == "dcw_end")
+        target = EnvTarget::dcw;
+    else if (parameterID == "pitch_env" || parameterID == "pitch_env_dir")
+        target = EnvTarget::dco;
+
+    if (target == EnvTarget::none)
+        return;
+
+    auto env8 = apvts.state.getChildWithName ("env8");
+    if (! env8.isValid())
+        return;
+
+    if (! (bool) env8.getProperty ("use8Stage", false))
+        return;
+
+    const char* nodeName = target == EnvTarget::dca ? "dca"
+                         : target == EnvTarget::dcw ? "dcw"
+                         : "dco";
+
+    auto node = env8.getChildWithName (nodeName);
+    if (node.isValid() && (bool) node.getProperty ("enabled", false))
+    {
+        node.setProperty ("enabled", false, nullptr);
+        DBG ("Auto-disabled 8-stage " << nodeName << " envelope (user tweaked "
+             << parameterID << ")");
+    }
 }
 
 void CZ101Processor::prepareToPlay (double sampleRate, int)
@@ -109,7 +171,15 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            // Guard: replaceState changes all parameter values at once,
+            // which would trigger parameterChanged and auto-disable env8.
+            // Set the guard on the incoming state so it survives the replace.
+            auto newState = juce::ValueTree::fromXml (*xml);
+            newState.setProperty ("isLoadingPreset", true, nullptr);
+            apvts.replaceState (newState);
+            apvts.state.removeProperty ("isLoadingPreset", nullptr);
+        }
 }
 
 } // namespace cz101

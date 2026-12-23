@@ -26,11 +26,12 @@ struct ScopeFifo
     }
 };
 
-class CZ101Processor final : public juce::AudioProcessor
+class CZ101Processor final : public juce::AudioProcessor,
+                              private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     CZ101Processor();
-    ~CZ101Processor() override = default;
+    ~CZ101Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -66,6 +67,8 @@ public:
     Patch getCurrentPatch() const noexcept { return patchSnapshot.load (std::memory_order_relaxed); }
 
 private:
+    void parameterChanged (const juce::String& parameterID, float newValue) override;
+
     Parameters parametersState;
     juce::AudioProcessorValueTreeState& apvts;
     PresetManager presetManager;

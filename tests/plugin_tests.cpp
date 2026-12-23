@@ -864,3 +864,38 @@ TEST_CASE (dca_key_follow_shortens_high_note_envelopes)
     CHECK (kfLow > 0.001);
     CHECK (kfHigh < 0.4 * kfLow);       // key follow 9: high note decayed away
 }
+
+TEST_CASE (adsr_tweak_auto_disables_corresponding_8stage_envelope)
+{
+    cz101::CZ101Processor proc;
+
+    // Load a ROM factory preset — these have use8StageEnvelopes=true.
+    proc.setCurrentProgram (0);
+
+    auto patchBefore = cz101::Parameters::readPatch (apvts (proc));
+    CHECK (patchBefore.use8StageEnvelopes);
+    CHECK (patchBefore.dcaEnv8.enabled);
+    CHECK (patchBefore.dcwEnv8.enabled);
+
+    // Tweak a DCA ADSR param — should auto-disable only the DCA 8-stage env.
+    if (auto* param = apvts (proc).getParameter ("dca_attack"))
+        param->setValueNotifyingHost (param->convertTo0to1 (50.0f));
+
+    auto patchAfterDca = cz101::Parameters::readPatch (apvts (proc));
+    CHECK (! patchAfterDca.dcaEnv8.enabled);   // DCA switched to ADSR
+    CHECK (patchAfterDca.dcwEnv8.enabled);      // DCW still 8-stage
+    CHECK (patchAfterDca.use8StageEnvelopes);   // master switch unchanged
+
+    // Tweak a DCW ADSR param — should auto-disable the DCW 8-stage env.
+    if (auto* param = apvts (proc).getParameter ("dcw_attack"))
+        param->setValueNotifyingHost (param->convertTo0to1 (50.0f));
+
+    auto patchAfterDcw = cz101::Parameters::readPatch (apvts (proc));
+    CHECK (! patchAfterDcw.dcwEnv8.enabled);   // DCW switched to ADSR
+
+    // Reloading the preset should re-enable all 8-stage envelopes.
+    proc.setCurrentProgram (0);
+    auto patchReloaded = cz101::Parameters::readPatch (apvts (proc));
+    CHECK (patchReloaded.dcaEnv8.enabled);
+    CHECK (patchReloaded.dcwEnv8.enabled);
+}

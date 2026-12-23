@@ -1,7 +1,7 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `9c7edaf`)
-> Status: 50/50 tests passing, clean working tree
+> Last updated: 2026-12-23 (commit `TODO`)
+> Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
 
@@ -45,8 +45,8 @@ render window). Not caused by recent changes.
 | Mathematical oscillator | Alternative mode (phi^(1+4c^2), 3 waveforms) — non-default |
 | ROM factory presets | 16 real presets from firmware ROM dump (ajxs/casio_cz101_rom_disassembly), correct names from operation manual |
 | Sysex parser | Decodes 264-byte CZ-101 format, verified against ROM field offsets |
-| 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO), just implemented |
-| ADSR fallback | Still available for non-ROM patches |
+| 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO) |
+| ADSR fallback | Still available for non-ROM patches; auto-activates when user tweaks ADSR sliders |
 | Real-time param response | Held notes respond to parameter changes |
 | DCW/DCA visualizations | In respective panels, match DSP timing/curves |
 | UI | CZ-101 color scheme (red buttons, charcoal body, green LCD), proper knobs, double-click reset |
@@ -54,12 +54,12 @@ render window). Not caused by recent changes.
 
 ### Known Issues / Limitations
 
-1. **ADSR tweaks have no effect in 8-stage mode.** When a ROM preset is
-   loaded, `use8StageEnvelopes=true` and the 8-stage data takes priority.
-   Tweaking ADSR sliders changes the APVTS values but the Voice ignores them.
-   The ADSR sliders show approximated values from the 8-stage data but are
-   effectively read-only. **Needs fix:** auto-switch to ADSR mode on tweak,
-   or add a mode toggle, or build a proper 8-stage editor.
+1. **~~ADSR tweaks have no effect in 8-stage mode.~~ FIXED.** The processor
+   now listens for ADSR envelope param changes and auto-disables the
+   corresponding 8-stage envelope. Tweaking `dca_attack` disables `dcaEnv8`,
+   tweaking `dcw_attack` disables `dcwEnv8`, etc. The guard property
+   `isLoadingPreset` prevents auto-disable during preset loads and state
+   restores. See `CZ101Processor::parameterChanged`.
 
 2. **Line 2 envelopes not used.** The hardware has separate DCA/DCW/DCO
    envelopes for line 1 and line 2. Only line 1's envelopes are wired up.
@@ -70,7 +70,8 @@ render window). Not caused by recent changes.
    not visualized.
 
 4. **No 8-stage editing UI.** Users can't edit individual steps. The data is
-   loaded from ROM presets but can't be modified.
+   loaded from ROM presets but can't be modified. (Partial mitigation: tweaking
+   ADSR sliders now auto-switches to ADSR mode for that envelope.)
 
 5. **No window selection UI.** The uPD933 code supports 8 window functions
    but no UI control exists. Hardware combines 5 waves × 8 windows.
@@ -89,6 +90,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `TODO` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
 | `9c7edaf` | **8-stage Rate/Level envelope support** — EnvelopeGenerator8, Patch.Envelope8Data, Voice dual-path, sysex parser fills 8-stage data, ValueTree persistence |
 | `218c56d` | **Real ROM factory presets** — replaced third-party internal RAM dumps with actual ROM data from ajxs/casio_cz101_rom_disassembly |
 | `c247d6f` | DCW envelope direction fix, key follow unification, viz matching DSP |
@@ -211,43 +213,38 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **Fix ADSR-tweak UX in 8-stage mode.** When the user tweaks an ADSR
-   envelope param while `use8StageEnvelopes=true`, either:
-   - Auto-disable 8-stage mode for that envelope (simplest)
-   - Add a mode toggle parameter
-   - Build a proper 8-stage editing UI (most work)
-
-2. **8-stage envelope visual display.** Show the actual step levels/rates
+1. **8-stage envelope visual display.** Show the actual step levels/rates
    in the DCW/DCA displays instead of (or alongside) the ADSR approximation.
    The data is in `Patch::dcaEnv8`/`dcwEnv8`/`dcoEnv8`.
 
-3. **Line 2 envelopes.** Wire up line 2's DCA/DCW/DCO envelopes from the
+2. **Line 2 envelopes.** Wire up line 2's DCA/DCW/DCO envelopes from the
    sysex data (currently only line 1 is used).
 
-4. **Window selection UI.** Add a window function selector (0-7) for each
+3. **Window selection UI.** Add a window function selector (0-7) for each
    line. The uPD933 oscillator already supports it.
 
-5. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
-   Set sustain point and end step. This is the "proper" solution to #1.
+4. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
+   Set sustain point and end step.
 
-6. **Missing hardware controls:** portamento, bend range, octave range,
+5. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-7. **.syx file loading from disk.** Add a file browser button.
+6. **.syx file loading from disk.** Add a file browser button.
 
-8. **AB verification.** Compare output against real hardware recordings
+7. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
 
 ## Test Coverage
 
-50 tests passing:
+51 tests passing:
 - DSP: oscillator, uPD933, envelopes (ADSR + 8-stage), LFO, engine, sysex parser
 - Plugin: parameter layout, spec table, round-trips, state save/restore,
   editor, strips, program selector, factory programs
 - New 8-stage tests: `envelope8_plays_through_steps_to_end`,
   `envelope8_sustain_holds_until_release`, `envelope8_rate_controls_speed`,
   `envelope8_zero_level_change_is_instant`,
-  `rom_presets_have_8stage_envelopes_enabled`
+  `rom_presets_have_8stage_envelopes_enabled`,
+  `adsr_tweak_auto_disables_corresponding_8stage_envelope`
 
 ## Gotchas
 
