@@ -1,6 +1,8 @@
 #include "PresetManager.h"
 
 #include "Parameters.h"
+#include "SysexParser.h"
+#include "FactorySysexData.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -8,6 +10,22 @@ namespace cz101
 {
 namespace
 {
+
+/** Load the 16 real CZ-101 factory presets from embedded sysex data. */
+void addFactorySysexPresets (std::vector<FactoryProgram>& list)
+{
+    for (int i = 0; i < numFactorySysexPresets; ++i)
+    {
+        const auto& preset = factorySysexPresets[i];
+        Patch patch;
+
+        if (SysexParser::parseToPatch (preset.data, FactorySysexPreset::size, patch))
+        {
+            list.push_back ({ preset.name, "HW FACTORY", patch });
+        }
+    }
+}
+
 Patch makePatch (int wave1, int wave2,
                  int dcaA, int dcaD, int dcaS, int dcaR,
                  int dcwVal, int dcwA, int dcwD, int dcwS, int dcwR,
@@ -32,6 +50,9 @@ std::vector<FactoryProgram> buildPrograms()
 {
     using W = int;   // 0 saw, 1 square, 2 pulse
     std::vector<FactoryProgram> list;
+
+    // ---- Real CZ-101 factory presets (from sysex data) -------------------
+    addFactorySysexPresets (list);
 
     // ---- Brass ---------------------------------------------------------
     list.push_back ({ "Brass 1", "BRASS", makePatch (W (0), 1, 91, 59, 70, 64, 99, 94, 54, 55, 59) });
@@ -153,18 +174,21 @@ void PresetManager::selectNext (int delta)
 
 juce::String PresetManager::describePatch (const Patch& p)
 {
-    static const char* line1Names[] = { "SAW", "SQR", "PUL" };
-    static const char* line2Names[] = { "SAW", "SQR" };
+    static const char* waveNames[] = { "SAW", "SQR", "PLS", "DBL", "S/P", "RES1", "RES2", "RES3" };
 
-    const auto l1 = juce::jlimit (0, 2, p.line1.wave);
-    const auto l2 = juce::jlimit (0, 1, p.line2.wave);
+    const auto l1 = juce::jlimit (0, 7, p.line1.wave);
+    const auto l2 = juce::jlimit (0, 7, p.line2.wave);
 
-    juce::String text (line1Names[l1]);
+    juce::String text (waveNames[l1]);
 
     if (p.resonance)
         text += "-RES";
 
-    text += "-" + juce::String (line2Names[l2]);
+    text += "-" + juce::String (waveNames[l2]);
+
+    if (p.useUpd933)
+        text += " [uPD933]";
+
     return text;
 }
 

@@ -32,6 +32,7 @@ target_compile_options(cz101_dsp PRIVATE -Wall -Wextra)
 add_library(cz101_shared STATIC
     src/Parameters.cpp
     src/PresetManager.cpp
+    src/SysexParser.cpp
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/ui/LookAndFeel.cpp

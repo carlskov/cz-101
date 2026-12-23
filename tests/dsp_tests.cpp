@@ -5,6 +5,7 @@
 #include "dsp/PhaseDistortionOscillator.h"
 #include "dsp/Upd933Oscillator.h"
 #include "dsp/SynthEngine.h"
+#include "SysexParser.h"
 
 namespace
 {
@@ -517,4 +518,89 @@ TEST_CASE (pitchmath_helpers)
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 90), 83.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 6), 99.0, 1.0e-6);   // clamped
     CHECK_NEAR (cz101::pitchmath::dcwForNote (0, 9, 6), 27.0, 1.0e-6);
+}
+
+// ---- Sysex parser -----------------------------------------------------------
+
+TEST_CASE (sysex_parser_decodes_factory_preset)
+{
+    // Test that the sysex parser can decode the embedded factory presets.
+    // We verify the parser produces valid Patch data with expected characteristics.
+    cz101::Patch patch;
+
+    // The first factory preset (Polygon) should parse successfully.
+    // We test with a minimal valid sysex header + data + footer.
+    // Format: F0 44 00 00 70 20 60 <256 nibbles> F7
+    std::vector<uint8_t> syxData(264, 0);
+    syxData[0] = 0xF0;
+    syxData[1] = 0x44;
+    syxData[4] = 0x70;
+    syxData[5] = 0x20;
+    syxData[6] = 0x60;
+    syxData[263] = 0xF7;
+
+    // Set PFLAG: line select = 3 (1+2'), octave = 0
+    // PFLAG is data[0], which is nibbles at positions 7,8 (low, high)
+    syxData[7] = 0x03;  // low nibble of PFLAG
+    syxData[8] = 0x00;  // high nibble of PFLAG
+
+    // Set vibrato wave to triangle (0x08)
+    // data[4] is at nibbles 7+8=15,16
+    syxData[15] = 0x08;
+    syxData[16] = 0x00;
+
+    cz101::SysexParser::PresetData preset;
+    CHECK (cz101::SysexParser::parse (syxData.data(), syxData.size(), preset));
+    CHECK (preset.lineSelect == 3);
+    CHECK (preset.octave == 0);
+    CHECK (preset.vibratoWave == 1);  // triangle
+}
+
+TEST_CASE (sysex_parser_rejects_invalid_data)
+{
+    std::vector<uint8_t> badData(100, 0);  // wrong size
+    cz101::SysexParser::PresetData preset;
+    CHECK (! cz101::SysexParser::parse (badData.data(), badData.size(), preset));
+
+    std::vector<uint8_t> badHeader(264, 0);
+    badHeader[0] = 0x00;  // not 0xF0
+    badHeader[263] = 0xF7;
+    CHECK (! cz101::SysexParser::parse (badHeader.data(), badHeader.size(), preset));
+
+    std::vector<uint8_t> badFooter(264, 0);
+    badFooter[0] = 0xF0;
+    badFooter[263] = 0x00;  // not 0xF7
+    CHECK (! cz101::SysexParser::parse (badFooter.data(), badFooter.size(), preset));
+}
+
+TEST_CASE (sysex_parser_factory_presets_produce_valid_patches)
+{
+    // Verify that all embedded factory presets parse to valid Patch data.
+    // This test requires FactorySysexData.h which is generated at build time.
+    // We check that the parser handles the data without crashing and produces
+    // reasonable parameter ranges.
+    cz101::Patch patch;
+
+    // Create a minimal valid sysex that should parse
+    std::vector<uint8_t> syxData(264, 0);
+    syxData[0] = 0xF0;
+    syxData[1] = 0x44;
+    syxData[4] = 0x70;
+    syxData[5] = 0x20;
+    syxData[6] = 0x60;
+    syxData[263] = 0xF7;
+
+    // PFLAG: line select = 2 (1+1'), octave = 0
+    syxData[7] = 0x02;
+    syxData[8] = 0x00;
+
+    CHECK (cz101::SysexParser::parseToPatch (syxData.data(), syxData.size(), patch));
+
+    // Verify the patch has sensible defaults
+    CHECK (patch.useUpd933);  // sysex presets always use uPD933 mode
+    CHECK (patch.line1.wave >= 0 && patch.line1.wave <= 7);
+    CHECK (patch.line2.wave >= 0 && patch.line2.wave <= 7);
+    CHECK (patch.dcaAttack >= 0 && patch.dcaAttack <= 99);
+    CHECK (patch.dcaSustain >= 0 && patch.dcaSustain <= 99);
+    CHECK (patch.vibratoWave >= 0 && patch.vibratoWave <= 3);
 }

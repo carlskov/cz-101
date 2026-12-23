@@ -233,7 +233,7 @@ TEST_CASE (every_factory_program_loads_what_it_advertises)
     cz101::CZ101Processor proc;
     const auto& programs = cz101::PresetManager::factoryPrograms();
 
-    CHECK (programs.size() == 19);
+    CHECK (programs.size() == 35);  // 16 HW factory sysex + 19 original
     CHECK (proc.getNumPrograms() == (int) programs.size());
 
     for (size_t i = 0; i < programs.size(); ++i)

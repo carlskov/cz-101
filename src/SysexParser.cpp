@@ -1,0 +1,352 @@
+#include "SysexParser.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+
+namespace cz101
+{
+
+namespace detail
+{
+// Vibrato wave byte -> wave number (1-4)
+constexpr int vibWaveFromByte (uint8_t b) noexcept
+{
+    switch (b)
+    {
+        case 0x08: return 1;  // triangle
+        case 0x04: return 2;  // saw up
+        case 0x20: return 3;  // saw down
+        case 0x02: return 4;  // square
+        default:   return 1;
+    }
+}
+
+// Wave code (bits 7-5 of byte14) -> waveform index (0-7)
+// Codes: 0,1,2,4,5 = waves 1-5; 6 = resonance (variant in byte15 bits 7-6)
+constexpr int waveFromCode (int code, int resoVariant) noexcept
+{
+    switch (code)
+    {
+        case 0: return 0;  // SAW
+        case 1: return 1;  // SQR
+        case 2: return 2;  // PLS
+        case 4: return 3;  // DBL (double sine)
+        case 5: return 4;  // S/P (saw/pulse)
+        case 6: return 5 + std::clamp (resoVariant - 1, 0, 2);  // RES1/2/3
+        default: return 0;
+    }
+}
+} // namespace detail
+
+std::array<uint8_t, 128> SysexParser::decodeNibbles (const uint8_t* raw, size_t size)
+{
+    std::array<uint8_t, 128> result {};
+
+    if (size < 264 || raw[0] != 0xF0 || raw[size - 1] != 0xF7)
+        return result;
+
+    // 7-byte header, then 256 nibbles (low nibble first), then F7
+    const uint8_t* body = raw + 7;
+
+    for (size_t i = 0; i < 128; ++i)
+    {
+        const uint8_t lo = body[i * 2] & 0x0F;
+        const uint8_t hi = body[i * 2 + 1] & 0x0F;
+        result[i] = static_cast<uint8_t> (lo | (hi << 4));
+    }
+
+    return result;
+}
+
+int SysexParser::decodeRate (char kind, int byte)
+{
+    const int b = byte & 0x7F;
+
+    switch (kind)
+    {
+        case 'a': return static_cast<int> (std::ceil (b * 99.0 / 119.0));       // DCA
+        case 'w': return static_cast<int> (std::ceil (std::max (0, b - 8) * 99.0 / 119.0));  // DCW
+        default:  return static_cast<int> (std::ceil (b * 99.0 / 127.0));       // DCO
+    }
+}
+
+int SysexParser::decodeLevel (char kind, int byte)
+{
+    const int b = byte & 0x7F;
+
+    switch (kind)
+    {
+        case 'a': return b == 0 ? 0 : std::max (0, b - 28);                     // DCA
+        case 'w': return static_cast<int> (std::ceil (b * 99.0 / 127.0));       // DCW
+        default:  return b <= 63 ? b : b - 4;                                   // DCO
+    }
+}
+
+SysexParser::Envelope SysexParser::decodeEnvelope (
+    const std::array<uint8_t, 128>& data, int baseOffset, char kind)
+{
+    Envelope env;
+    env.end = std::min (7, data[static_cast<size_t> (baseOffset)] & 0x0F);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        const int rateByte = data[static_cast<size_t> (baseOffset + 1 + 2 * i)];
+        const int levelByte = data[static_cast<size_t> (baseOffset + 2 + 2 * i)];
+
+        auto& step = env.steps[static_cast<size_t> (i)];
+        step.rate = decodeRate (kind, rateByte);
+        step.level = decodeLevel (kind, levelByte);
+        step.directionDown = (rateByte & 0x80) != 0;
+        step.sustain = (levelByte & 0x80) != 0;
+
+        if (step.sustain && i <= env.end && env.sustain < 0)
+            env.sustain = i;
+    }
+
+    return env;
+}
+
+void SysexParser::decodeWaveform (const std::array<uint8_t, 128>& data, int line, LineData& out)
+{
+    const int offset = 14 + 57 * line;
+    const uint8_t b14 = data[static_cast<size_t> (offset)];
+    const uint8_t b15 = data[static_cast<size_t> (offset + 1)];
+
+    const int firstCode = (b14 >> 5) & 0x07;
+    const int resoVariant = (b15 >> 6) & 0x03;
+
+    out.wave1 = detail::waveFromCode (firstCode, resoVariant);
+    out.wave2Present = (b14 & 0x02) != 0;
+
+    if (out.wave2Present)
+    {
+        const int secondCode = (b14 >> 2) & 0x07;
+        out.wave2 = detail::waveFromCode (secondCode, resoVariant);
+    }
+    else
+    {
+        out.wave2 = out.wave1;
+    }
+
+    out.modulation = b15 & 0x07;
+}
+
+int SysexParser::decodeKeyFollow (const std::array<uint8_t, 128>& data, int offset)
+{
+    return std::min (9, data[static_cast<size_t> (offset)] & 0x0F);
+}
+
+bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
+{
+    if (size != 264 || raw[0] != 0xF0 || raw[size - 1] != 0xF7)
+        return false;
+
+    const auto data = decodeNibbles (raw, size);
+
+    // PFLAG
+    out.lineSelect = data[0] & 3;
+    out.octave = (data[0] >> 2) & 3;
+
+    // Detune
+    out.detunePolarity = data[1] & 1;
+    out.detuneFine = data[2] >> 2;
+    out.detuneOctave = std::min (3, data[3] / 12);
+    out.detuneNote = std::min (11, data[3] % 12);
+
+    // Vibrato
+    out.vibratoWave = detail::vibWaveFromByte (data[4]);
+    // Delay/rate/depth use 3-byte table encodings — simplified approximation
+    out.vibratoDelay = std::min (99, static_cast<int> (data[5]));
+    out.vibratoRate = std::min (99, static_cast<int> (data[8]));
+    out.vibratoDepth = std::min (99, static_cast<int> (data[11]));
+
+    // Both lines
+    for (int line = 0; line < 2; ++line)
+    {
+        auto& ld = out.lines[line];
+        const int base = 57 * line;
+
+        decodeWaveform (data, line, ld);
+        ld.dcaKeyFollow = decodeKeyFollow (data, 16 + base);
+        ld.dcwKeyFollow = decodeKeyFollow (data, 18 + base);
+        ld.dca = decodeEnvelope (data, 20 + base, 'a');
+        ld.dcw = decodeEnvelope (data, 37 + base, 'w');
+        ld.dco = decodeEnvelope (data, 54 + base, 'o');
+    }
+
+    return true;
+}
+
+void SysexParser::approxEnvelopeToADSR (const Envelope& env, int& attack, int& decay,
+                                         int& sustain, int& release)
+{
+    // 8-step hardware envelope -> ADSR approximation.
+    //
+    // Hardware model: each step has a rate (speed) and target level.
+    // The envelope moves from step to step until reaching `end`.
+    // Sustain point (if any) holds until note-off, then continues to `end`.
+    //
+    // ADSR approximation:
+    //   Attack  = rate of step 0 (time to reach first level)
+    //   Decay   = rate of step 1 (or the step after attack)
+    //   Sustain = level at the sustain point (or end step if no sustain)
+    //   Release = rate of the final step
+
+    const int end = std::clamp (env.end, 0, 7);
+
+    // Attack: rate of first step
+    attack = env.steps[0].rate;
+
+    // Decay: rate of second step (or first if only one step)
+    decay = end >= 1 ? env.steps[1].rate : env.steps[0].rate;
+
+    // Sustain: level at sustain point, or level at end step
+    if (env.sustain >= 0 && env.sustain <= end)
+        sustain = env.steps[static_cast<size_t> (env.sustain)].level;
+    else
+        sustain = env.steps[static_cast<size_t> (end)].level;
+
+    // Release: rate of the last active step
+    release = env.steps[static_cast<size_t> (end)].rate;
+
+    // If the last step goes down to 0, use its rate for release
+    // (this is the typical release behavior)
+    if (env.steps[static_cast<size_t> (end)].level == 0 && end > 0)
+        release = env.steps[static_cast<size_t> (end)].rate;
+}
+
+bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
+{
+    PresetData preset;
+
+    if (! parse (raw, size, preset))
+        return false;
+
+    // Use uPD933 mode for authentic waveform reproduction
+    out.useUpd933 = true;
+
+    // Line select: we always use both lines, but adjust levels based on mode
+    // 0=line1 only, 1=line2 only, 2=1+1' (both same), 3=1+2' (both different)
+    const bool useLine1 = preset.lineSelect == 0 || preset.lineSelect >= 2;
+    const bool useLine2 = preset.lineSelect == 1 || preset.lineSelect >= 2;
+
+    // Line 1
+    if (useLine1)
+    {
+        const auto& ld = preset.lines[0];
+        out.line1.wave = std::clamp (ld.wave1, 0, 7);
+        out.line1.level = 99;
+        out.line1.window = 0;
+
+        approxEnvelopeToADSR (ld.dca, out.dcaAttack, out.dcaDecay,
+                              out.dcaSustain, out.dcaRelease);
+        out.dcaKeyFollow = ld.dcaKeyFollow;
+
+        // DCW: use the first step's level as the base DCW value,
+        // and approximate the envelope as ADSR
+        out.dcwValue = ld.dcw.steps[0].level;
+        approxEnvelopeToADSR (ld.dcw, out.dcwAttack, out.dcwDecay,
+                              out.dcwSustain, out.dcwRelease);
+        out.dcwKeyFollow = ld.dcwKeyFollow;
+        out.dcwEnd = ld.dcw.steps[static_cast<size_t> (ld.dcw.end)].level;
+
+        // DCO (pitch envelope) — simplified to our pitchEnv model
+        if (ld.dco.end > 0 && ld.dco.steps[0].level > 0)
+        {
+            out.pitchEnv = ld.dco.steps[0].rate;
+            out.pitchEnvDir = ld.dco.steps[0].directionDown ? 0 : 1;
+        }
+
+        // Modulation
+        if (ld.modulation == 4)  // ring
+            out.modLevel = 99;
+        else if (ld.modulation == 3)  // noise
+            out.noiseLevel = 99;
+    }
+    else
+    {
+        out.line1.level = 0;
+    }
+
+    // Line 2
+    if (useLine2)
+    {
+        const auto& ld = preset.lines[1];
+        out.line2.wave = std::clamp (ld.wave1, 0, 7);
+        out.line2.level = 99;
+        out.line2.window = 0;
+
+        // Line 2 shares the DCA/DCW envelope parameters in our model.
+        // If line select is 1+2' (different lines), line 2 may have different
+        // envelopes, but we can only represent one set. Use line 1's.
+
+        // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob
+        // Hardware: OCT(0-3)*12 + NOTE(0-11) semitones + FINE(0-60)/60 semitone
+        // Our detune: 0-99, 50=center, ~±100 cents range
+        const int totalSemitones = preset.detuneOctave * 12 + preset.detuneNote;
+        const double fineSemis = preset.detuneFine / 60.0;
+        const double totalSemis = totalSemitones + fineSemis;
+        const double cents = totalSemis * 100.0 * (preset.detunePolarity ? -1.0 : 1.0);
+        // Map ±1200 cents to 0-99 (50=center)
+        out.detune = std::clamp (static_cast<int> (50.0 + cents / 2400.0 * 49.0), 0, 99);
+    }
+    else
+    {
+        out.line2.level = 0;
+    }
+
+    // Vibrato (shared)
+    out.vibrato = preset.vibratoDepth;
+    out.vibratoRate = preset.vibratoRate;
+    out.vibratoDelay = preset.vibratoDelay;
+    out.vibratoWave = std::clamp (preset.vibratoWave - 1, 0, 3);  // 1-4 -> 0-3
+
+    return true;
+}
+
+bool SysexParser::loadFile (const std::string& path, Patch& out)
+{
+    std::ifstream file (path, std::ios::binary);
+
+    if (! file)
+        return false;
+
+    std::vector<uint8_t> buffer (std::istreambuf_iterator<char> (file), {});
+
+    if (buffer.size() != 264)
+        return false;
+
+    return parseToPatch (buffer.data(), buffer.size(), out);
+}
+
+const char* SysexParser::factoryPresetName (int index)
+{
+    // Factory preset names from the CZ-101 operation manual
+    static const char* names[] = {
+        "Polygon",      // 1
+        "Stress",       // 2
+        "Cosmo",        // 3
+        "Fantasy",      // 4
+        "Synth Brass",  // 5
+        "Planet",       // 6
+        "Sine Lead",    // 7
+        "Distortion",   // 8
+        "Metallic",     // 9
+        "Vibraphone",   // 10
+        "Xylophone",    // 11
+        "Bright EP",    // 12
+        "Synchro",      // 13
+        "Wind",         // 14
+        "Star Dust",    // 15
+        "Sweep Pad",    // 16
+    };
+
+    if (index >= 0 && index < 16)
+        return names[index];
+
+    return "Unknown";
+}
+
+} // namespace cz101
