@@ -66,8 +66,13 @@ void Voice::setPatch (const Patch& newPatch) noexcept
     ringLevel = mixGain (patch.modLevel);
     noiseLevel = mixGain (patch.noiseLevel);
 
-    // Line 2 detune: the CZ detune is a fine tuning control, +/- ~1 semitone.
-    line2Ratio = (float) std::pow (2.0, (std::clamp (patch.detune, 0, 99) - 50) / 600.0);
+    // Line 2 detune: hardware applies signed semitones = coarse (patch
+    // byte 3: octave*12+note) + fine (byte 2 / 256) to the even/line-2
+    // voice when the lines are paired. Our knob covers the fine part
+    // (+/- ~1 semitone); detuneCoarse carries the integer part exactly.
+    const double detuneSemis = (double) patch.detuneCoarse
+                             + ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
+    line2Ratio = (float) std::pow (2.0, detuneSemis / 12.0);
 
     // Forward 8-stage envelope data to the DSP.
     if (patch.use8StageEnvelopes)

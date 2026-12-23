@@ -172,6 +172,7 @@ bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
     // Formula: FINE = (byte >> 4) * 15 + (byte & 0x0F)
     out.detunePolarity = data[1] & 1;
     out.detuneFineByte = data[2];
+    out.detuneNotesByte = data[3] & 0x7F;   // hardware masks bit 7 of the word's high byte
     out.detuneFine = (data[2] >> 4) * 15 + (data[2] & 0x0F);
     out.detuneOctave = std::min (3, data[3] / 12);
     out.detuneNote = std::min (11, data[3] % 12);
@@ -336,16 +337,21 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         copyEnv8 (ld.dcw, out.dcwEnv8Line2, ld.dcwKeyFollowScale, 1);
         copyEnv8 (ld.dco, out.dcoEnv8Line2, 0, 2);
 
-        // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob.
-        // Hardware (voice_update_tuning_offset_752a): the detune word is
-        // 8.8 fixed-point semitones = (notes byte) + (fine byte / 256),
-        // with the polarity byte's bit 0 as sign. It applies to the
-        // even/line-2 voice only, when the lines are paired.
-        // Our knob maps (detune - 50) * 2 cents, so detune = 50 + cents/2.
-        const int totalSemitones = preset.detuneOctave * 12 + preset.detuneNote;
-        const double totalSemis = (double) totalSemitones + (double) preset.detuneFineByte / 256.0;
-        const double cents = totalSemis * 100.0 * (preset.detunePolarity ? -1.0 : 1.0);
-        out.detune = std::clamp ((int) std::lround (50.0 + cents / 2.0), 0, 99);
+        // Detune from hardware OCT/NOTE/FINE (voice_update_tuning_offset_752a):
+        // the 16-bit word at patch bytes 2-3 (little-endian, bit 15 masked)
+        // is 8.8 fixed-point semitones = (byte3 & 0x7F) + byte2/256, with the
+        // polarity byte's bit 0 as sign. It applies to the even/line-2 voice
+        // only, when the lines are paired. Byte 3 is octave*12 + note
+        // (hardware UI: OCT 0-3, NOTE 0-11); byte 2 is the fine fraction
+        // (hardware UI writes fine_value << 2).
+        // Our knob covers the fine part (+/- ~1 semitone); the integer part
+        // is kept exactly in detuneCoarse so presets like Synth Brass
+        // (+12.125 st) or Electric Piano (+30 st) sound correct.
+        const int sign = preset.detunePolarity ? -1 : 1;
+        const int notes = preset.detuneNotesByte & 0x7F;
+        out.detuneCoarse = sign * notes;
+        const double fineSemis = sign * (double) preset.detuneFineByte / 256.0;
+        out.detune = std::clamp ((int) std::lround (50.0 + fineSemis * 50.0), 0, 99);
     }
 
     // Vibrato (shared)

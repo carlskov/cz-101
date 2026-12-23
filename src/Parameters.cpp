@@ -249,6 +249,7 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.modLevel      = getInt (state, pid::modLevel);
     p.noiseLevel    = getInt (state, pid::noiseLevel);
     p.detune        = getInt (state, pid::detune);
+    p.detuneCoarse  = (int) state.state.getProperty ("detuneCoarse", 0);
     p.octaveRange   = getInt (state, pid::octaveRange) - 1;  // 0,1,2 -> -1,0,+1
     p.lineSelect    = getInt (state, pid::lineSelect);
 
@@ -387,6 +388,7 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::modLevel, p.modLevel);
     set (pid::noiseLevel, p.noiseLevel);
     set (pid::detune, p.detune);
+    state.state.setProperty ("detuneCoarse", p.detuneCoarse, nullptr);
     set (pid::octaveRange, p.octaveRange + 1);  // -1,0,+1 -> 0,1,2
     set (pid::lineSelect, p.lineSelect);
 

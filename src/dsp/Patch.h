@@ -56,7 +56,10 @@ struct Patch
     // Mix / misc
     int modLevel = 0;       // 0 = off, else ring modulation depth
     int noiseLevel = 0;     // 0 = off, else noise level
-    int detune = 50;        // 0..99, 50 = in tune
+    int detune = 50;        // 0..99, 50 = in tune (fine part, +/- ~1 semitone)
+    int detuneCoarse = 0;   // signed integer semitones from patch byte 3
+                            // (octave*12 + note, hardware 0-47); parser-set,
+                            // added on top of the fine knob for line 2
 
     // Hardware performance/patch controls
     int octaveRange = 0;    // -1, 0, +1: octave transpose (hw OCTAVE RANGE)

@@ -79,6 +79,7 @@ public:
         int detunePolarity = 0; // 0=+, 1=-
         int detuneFine = 0;     // 0-60 (UI linear value)
         int detuneFineByte = 0; // raw serialized fine byte (hardware 8.8 fraction)
+        int detuneNotesByte = 0; // raw notes byte (octave*12+note, bit 7 masked)
         int detuneOctave = 0;   // 0-3
         int detuneNote = 0;     // 0-11
         int vibratoWave = 1;    // 1-4

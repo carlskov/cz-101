@@ -150,27 +150,30 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
     data[0] = (uint8_t) (ls | (octv << 2));
 
     // ---- Detune ----
-    // Plugin detune is 0-99 (50=center), mapping to +/-100 cents.
-    // Hardware FINE is 0-60 (0-100 cents) with non-linear byte encoding:
-    //   FINE 0-15  -> byte 0x00-0x0F
-    //   FINE 16-30 -> byte 0x11-0x1F
-    //   FINE 31-45 -> byte 0x21-0x2F
-    //   FINE 46-60 -> byte 0x31-0x3F
-    const int detune = std::clamp (patch.detune, 0, 99);
-    const int cents = (detune - 50) * 100 / 49;  // -100..+100 cents
+    // Hardware (voice_update_tuning_offset_752a): signed semitones =
+    // (byte3 & 0x7F) + byte2/256, sign from byte 1 bit 0. Byte 3 is
+    // octave*12+note (UI: OCT 0-3, NOTE 0-11); byte 2 is the fine fraction,
+    // written by the hardware UI as fine_value << 2 (so a multiple of 4;
+    // the serialized fine_value skips 16/32/48).
+    // Our patch stores coarse integer semitones + a fine knob (+/- ~1 st).
+    const int coarse = std::clamp (patch.detuneCoarse, -127, 127);
+    const double fineSemis = ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
+    const double totalSemis = (double) coarse + fineSemis;
+    const bool negative = totalSemis < 0.0;
+    const double absTotal = std::abs (totalSemis);
+    const int notes = std::min (127, (int) std::floor (absTotal));
+    const double fineFrac = absTotal - (double) notes;
 
-    if (cents != 0)
-    {
-        const int fine = std::min (60, std::abs (cents) * 60 / 100);
-        data[1] = (uint8_t) (cents < 0 ? 0x01 : 0x00);  // polarity
+    data[1] = (uint8_t) (negative ? 0x01 : 0x00);
+    data[3] = (uint8_t) notes;
 
-        // Encode FINE using the hardware's non-linear scheme.
-        if (fine <= 15)       data[2] = (uint8_t) fine;
-        else if (fine <= 30)  data[2] = (uint8_t) (0x10 | (fine - 15));
-        else if (fine <= 45)  data[2] = (uint8_t) (0x20 | (fine - 30));
-        else                  data[2] = (uint8_t) (0x30 | (fine - 45));
-    }
-    // data[3] = 0 (OCT=0, NOTE=0)
+    // Fine byte: multiple of 4, serialized value skipping 16/32/48.
+    int fineSer = (int) std::lround (fineFrac * 64.0);   // 0..64
+    if (fineSer == 16) fineSer = 15;
+    else if (fineSer == 32) fineSer = 31;
+    else if (fineSer == 48) fineSer = 47;
+    else if (fineSer > 63) fineSer = 63;
+    data[2] = (uint8_t) (fineSer << 2);
 
     // ---- Vibrato ----
     // Each parameter is a 3-byte group: UI value byte (0-99) followed by the
