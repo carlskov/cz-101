@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `79c16d0`)
+> Last updated: 2026-12-23 (commit `f149de0`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -61,9 +61,11 @@ render window). Not caused by recent changes.
    `isLoadingPreset` prevents auto-disable during preset loads and state
    restores. See `CZ101Processor::parameterChanged`.
 
-2. **Line 2 envelopes not used.** The hardware has separate DCA/DCW/DCO
-   envelopes for line 1 and line 2. Only line 1's envelopes are wired up.
-   Line 2 shares line 1's envelope data.
+2. **~~Line 2 envelopes not used.~~ FIXED.** Line 2 now has independent
+   DCA/DCW/DCO 8-stage envelopes parsed from sysex (offset +57). The Voice
+   applies envelopes per-line before mixing, matching the hardware
+   architecture. ADSR fallback still shares line 1's values (no separate
+   ADSR sliders in UI).
 
 3. **~~No 8-stage envelope visual display.~~ FIXED.** The DCA and DCW
    displays now show the actual 8-stage step data (rates, levels, sustain
@@ -92,6 +94,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `f149de0` | **Line 2 independent envelopes** — dcaEnv8Line2/dcwEnv8Line2/dcoEnv8Line2 added to Patch. Voice now applies DCA/DCW/DCO per-line before mixing (hardware architecture). Sysex parser fills line 2 data from offset +57. ValueTree persistence as dca2/dcw2/dco2 nodes. |
 | `79c16d0` | **8-stage envelope visual display** — Envelope8Renderer.h shared helper. DCA/DCW displays show actual step data (rates, levels, sustain/end markers, step numbers) when 8-stage mode is active. Auto-switches to ADSR rendering when env8 is disabled. |
 | `8f9dcda` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
 | `9c7edaf` | **8-stage Rate/Level envelope support** — EnvelopeGenerator8, Patch.Envelope8Data, Voice dual-path, sysex parser fills 8-stage data, ValueTree persistence |
@@ -109,8 +112,8 @@ render window). Not caused by recent changes.
 |------|---------|
 | `EnvelopeGenerator8.h` | **NEW** — 8-stage Rate/Level envelope generator. Header-only. Plays 8 steps with rate/level, sustain point, end step. Linear interpolation, instant zero-change transitions. |
 | `EnvelopeGenerator.{h,cpp}` | ADSR envelope (fallback path). Exponential rate curve (99=fastest). Has `releaseTarget` for DCW release direction. |
-| `Patch.h` | Patch struct. Now includes `Envelope8Data` (8 steps, endStep, sustainStep, enabled) for DCA/DCW/DCO, plus `use8StageEnvelopes` flag. |
-| `Voice.{h,cpp}` | Dual envelope paths: 8-stage (when `use8StageEnvelopes && env.enabled`) + ADSR fallback. `isActive()`/`isReleasing()` check active path. |
+| `Patch.h` | Patch struct. Includes `Envelope8Data` (8 steps, endStep, sustainStep, enabled) for DCA/DCW/DCO **line 1 AND line 2** (`dcaEnv8Line2`/`dcwEnv8Line2`/`dcoEnv8Line2`), plus `use8StageEnvelopes` flag. |
+| `Voice.{h,cpp}` | Dual envelope paths: 8-stage + ADSR fallback. **Per-line envelopes**: line 1 uses `dca8`/`dcw8`/`dco8`, line 2 uses `dca8Line2`/`dcw8Line2`/`dco8Line2`. DCA applied per-line before mixing (hardware architecture). `isActive()`/`isReleasing()` check both lines. |
 | `Upd933Oscillator.{h,cpp}` | Chip-accurate uPD933 model from MAME reference. |
 | `PhaseDistortionOscillator.{h,cpp}` | Mathematical approximation (non-default). |
 | `SynthEngine.{h,cpp}` | 8-voice polyphony, voice stealing, chorus, DC blocker. |
@@ -217,21 +220,18 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **Line 2 envelopes.** Wire up line 2's DCA/DCW/DCO envelopes from the
-   sysex data (currently only line 1 is used).
-
-2. **Window selection UI.** Add a window function selector (0-7) for each
+1. **Window selection UI.** Add a window function selector (0-7) for each
    line. The uPD933 oscillator already supports it.
 
-3. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
+2. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
    Set sustain point and end step.
 
-4. **Missing hardware controls:** portamento, bend range, octave range,
+3. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-5. **.syx file loading from disk.** Add a file browser button.
+4. **.syx file loading from disk.** Add a file browser button.
 
-6. **AB verification.** Compare output against real hardware recordings
+5. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
 
 ## Test Coverage
