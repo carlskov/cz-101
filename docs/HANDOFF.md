@@ -1,7 +1,7 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `a0115dd`)
-> Status: 52/52 tests passing, clean working tree
+> Last updated: 2026-12-23 (commit `43a66d2`)
+> Status: 52/52 tests + MAME comparison (182,783 checks) passing, clean working tree
 
 ## Project Goal
 
@@ -41,7 +41,7 @@ render window). Not caused by recent changes.
 
 | Area | Status |
 |------|--------|
-| uPD933 oscillator | Chip-accurate from MAME reference — 8 waveforms, 8 windows, piecewise-linear phase warping, 2048-entry cosine table |
+| uPD933 oscillator | Chip-accurate from MAME reference — 8 waveforms, 8 windows, piecewise-linear phase warping, 2048-entry cosine table. **Verified against MAME formulas: 182,783 checks, 0 errors** (tests/upd933_mame_compare) |
 | Mathematical oscillator | Alternative mode (phi^(1+4c^2), 3 waveforms) — non-default |
 | ROM factory presets | 16 real presets from firmware ROM dump (ajxs/casio_cz101_rom_disassembly), correct names from operation manual |
 | Sysex parser | Decodes 264-byte CZ-101 format, verified against ROM field offsets |
@@ -107,6 +107,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `43a66d2` | **MAME reference comparison** — tests/upd933_mame_compare verifies core uPD933 math against MAME formulas: 182,783 checks, 0 errors. Cosine table, phase warping (8 waves), window functions (8 windows), volume curve all match. Made static math methods public for testing. |
 | `a0115dd` | **Preset saving (.syx export)** — SysexWriter class converts Patch → 264-byte sysex. SAVE button in header. Round-trip verified by test. Vibrato uses simplified encoding (hardware uses 3-byte tables). |
 | `fd023de` | **.syx file loading from disk** — LOAD button in header opens file browser. Uses SysexParser::loadFile() + Parameters::applyPatch(). OK/ERR visual feedback. |
 | `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
@@ -131,7 +132,7 @@ render window). Not caused by recent changes.
 | `EnvelopeGenerator.{h,cpp}` | ADSR envelope (fallback path). Exponential rate curve (99=fastest). Has `releaseTarget` for DCW release direction. |
 | `Patch.h` | Patch struct. Includes `Envelope8Data` (8 steps, endStep, sustainStep, enabled) for DCA/DCW/DCO **line 1 AND line 2** (`dcaEnv8Line2`/`dcwEnv8Line2`/`dcoEnv8Line2`), plus `use8StageEnvelopes` flag. |
 | `Voice.{h,cpp}` | Dual envelope paths: 8-stage + ADSR fallback. **Per-line envelopes**: line 1 uses `dca8`/`dcw8`/`dco8`, line 2 uses `dca8Line2`/`dcw8Line2`/`dco8Line2`. DCA applied per-line before mixing (hardware architecture). `isActive()`/`isReleasing()` check both lines. |
-| `Upd933Oscillator.{h,cpp}` | Chip-accurate uPD933 model from MAME reference. |
+| `Upd933Oscillator.{h,cpp}` | Chip-accurate uPD933 model from MAME reference. Static math methods (warpPhase, computeWindow, volumeCurve, cosineTable) are public for testing. Verified against MAME formulas. |
 | `PhaseDistortionOscillator.{h,cpp}` | Mathematical approximation (non-default). |
 | `SynthEngine.{h,cpp}` | 8-voice polyphony, voice stealing, chorus, DC blocker. |
 
@@ -165,6 +166,7 @@ render window). Not caused by recent changes.
 | `screenshot.cpp` | Headless UI render to PNG. |
 | `render.cpp` | Offline audio render + sanity checks. Takes output **directory** as arg. |
 | `decode_syx.py` | Python sysex decoder for validation. |
+| `tests/upd933_mame_compare.cpp` | **NEW** — Standalone MAME reference comparison. Verifies cosine table, phase warping, window functions, volume curve against formulas from upd933_ref.cpp. 182,783 checks. |
 
 ### Reference (`docs/reference/`)
 
@@ -243,8 +245,11 @@ without adding APVTS parameters.
    `docs/PLAN_CONTROL_FIDELITY.md` addendum. 21/31 params match hardware,
    10 intentional extensions, 2 flagged deviations, 5 not modeled.)
 
-2. **AB verification.** Compare output against real hardware recordings
-   (YouTube links in `docs/reference/README.md`).
+2. **~~AB verification~~ PARTIALLY DONE.** Core uPD933 math verified
+   against MAME reference (182,783 checks, 0 errors — see
+   `tests/upd933_mame_compare`). Remaining: full-output comparison
+   against MAME-emulated audio or YouTube recordings (links in
+   `docs/reference/README.md`).
 
 3. **End step editing UI.** Currently end step is read-only from ROM
    presets. Could add shift+click or a modifier to set end step.
