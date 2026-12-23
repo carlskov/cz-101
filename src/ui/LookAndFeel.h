@@ -4,18 +4,23 @@
 
 namespace cz101
 {
-/** CZ-101 palette: charcoal body, warm grey printing, orange-red accents. */
+/** CZ-101 palette: charcoal body, red buttons, green LCD, white printing.
+
+    Matches the 1984 hardware: dark grey body, signature red function buttons,
+    green monochrome LCD, white legends. The data slider and value bars are red.
+*/
 namespace colours
 {
-    inline const juce::Colour body      { 0xff2b2b2e };
-    inline const juce::Colour panel     { 0xff3a3a3f };
-    inline const juce::Colour panelDark { 0xff232325 };
-    inline const juce::Colour printing  { 0xffd9d4c7 };
-    inline const juce::Colour accent    { 0xffe04a30 };
-    inline const juce::Colour accentDim { 0xff8a3526 };
-    inline const juce::Colour lcd       { 0xff16211d };
-    inline const juce::Colour lcdText   { 0xff8ef0b0 };
-    inline const juce::Colour buttonFace{ 0xff4c4c52 };
+    inline const juce::Colour body      { 0xff1e1e20 };  // near-black charcoal body
+    inline const juce::Colour panel     { 0xff2e2e32 };  // dark grey faceplate
+    inline const juce::Colour panelDark { 0xff1a1a1c };  // deep shadow / borders
+    inline const juce::Colour printing  { 0xffe8e8e8 };  // cool white legends
+    inline const juce::Colour accent    { 0xffc82828 };  // CZ signature red
+    inline const juce::Colour accentDim { 0xff7a1818 };  // dark red (shadows/outlines)
+    inline const juce::Colour lcd       { 0xff0e1a10 };  // LCD off: dark green-grey
+    inline const juce::Colour lcdText   { 0xff70d890 };  // LCD on: medium green
+    inline const juce::Colour buttonFace{ 0xffb02424 };  // red function buttons
+    inline const juce::Colour buttonDark{ 0xff2a2a2e };  // dark grey keys (numeric, transport)
 }
 
 /** Flat hardware-style look: dark panels, printed legends, square keys. */

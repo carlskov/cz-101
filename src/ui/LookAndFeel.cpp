@@ -18,8 +18,8 @@ CzLookAndFeel::CzLookAndFeel()
     setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
     setColour (juce::Slider::thumbColourId, colours::accent);
     setColour (juce::Slider::trackColourId, colours::accent);
-    setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour::fromRGB (232, 228, 218));
-    setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour::fromRGB (27, 27, 29));
+    setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour::fromRGB (228, 228, 230));
+    setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour::fromRGB (22, 22, 24));
     setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, colours::panelDark);
     setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colours::accent.withAlpha (0.25f));
     setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, colours::accent.withAlpha (0.7f));
@@ -51,9 +51,17 @@ void CzLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butto
                                           bool isHighlighted, bool isDown)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-    const auto base = button.getToggleState() ? colours::accent
-                    : (isDown ? backgroundColour.brighter (0.3f)
-                              : (isHighlighted ? backgroundColour.brighter (0.12f) : backgroundColour));
+
+    // CZ-101 style: red buttons. Active/toggled = bright red, idle = darker red.
+    juce::Colour base;
+    if (button.getToggleState())
+        base = colours::accent.brighter (0.15f);       // active: bright red
+    else if (isDown)
+        base = backgroundColour.darker (0.2f);          // pressed: darker
+    else if (isHighlighted)
+        base = backgroundColour.brighter (0.12f);       // hover: slightly brighter
+    else
+        base = backgroundColour;                         // idle: standard red
 
     g.setColour (base);
     g.fillRoundedRectangle (bounds, 3.0f);
@@ -61,7 +69,7 @@ void CzLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butto
     g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
 
     // A thin top highlight, like a moulded plastic key.
-    g.setColour (juce::Colour (0xffu, 0xffu, 0xffu).withAlpha (isDown ? 0.05f : 0.12f));
+    g.setColour (juce::Colour (0xffu, 0xffu, 0xffu).withAlpha (isDown ? 0.05f : 0.15f));
     g.drawLine (bounds.getX() + 2.0f, bounds.getY() + 1.5f, bounds.getRight() - 2.0f, bounds.getY() + 1.5f, 1.0f);
 }
 
@@ -69,16 +77,19 @@ void CzLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& but
                                       bool isHighlighted, bool isDown)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
+
+    // Red button: bright red when active, standard red when idle
     const auto face = button.getToggleState()
-                        ? colours::accent
-                        : colours::buttonFace.brighter (isHighlighted && ! isDown ? 0.15f : 0.0f);
+                        ? colours::accent.brighter (0.15f)
+                        : colours::buttonFace.brighter (isHighlighted && ! isDown ? 0.12f : 0.0f);
 
     g.setColour (face);
     g.fillRoundedRectangle (bounds, 2.5f);
     g.setColour (colours::panelDark);
     g.drawRoundedRectangle (bounds, 2.5f, 1.0f);
 
-    g.setColour (button.getToggleState() ? juce::Colour (0xffu, 0xffu, 0xffu) : colours::printing);
+    // White text on red buttons (like the CZ-101)
+    g.setColour (juce::Colour (0xfff4f4f4));
     g.setFont (printedFont (juce::jmin (12.0f, bounds.getHeight() * 0.55f), true));
     g.drawText (button.getButtonText(), bounds, juce::Justification::centred, false);
 }
