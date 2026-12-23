@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `31ae5df`)
+> Last updated: 2026-12-23 (commit `7afab06`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -73,9 +73,12 @@ render window). Not caused by recent changes.
    `src/ui/Envelope8Renderer.h`. Displays switch automatically between
    8-stage and ADSR rendering.
 
-4. **No 8-stage editing UI.** Users can't edit individual steps. The data is
-   loaded from ROM presets but can't be modified. (Partial mitigation: tweaking
-   ADSR sliders now auto-switches to ADSR mode for that envelope.)
+4. **~~No 8-stage editing UI.~~ FIXED.** The DCA and DCW envelope displays
+   are now interactive. Click to select a step, drag up/down to edit LEVEL,
+   drag left/right to edit RATE, scroll to fine-tune RATE, right-click to
+   toggle sustain. Changes write directly to ValueTree and take effect
+   immediately. See `Envelope8Renderer::hitTest()` and the mouse handlers
+   in `DcaEnvelopeDisplay`/`WaveformDisplay`.
 
 5. **~~No window selection UI.~~ FIXED.** Line 1 and Line 2 Window
    selectors (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3) added to
@@ -96,6 +99,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
 | `31ae5df` | **Window function selection UI** — line1Window/line2Window params (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3). Added to TONE panel (15 strips, 8-column layout). Not in sysex data — defaults to 0 for ROM presets. |
 | `f149de0` | **Line 2 independent envelopes** — dcaEnv8Line2/dcwEnv8Line2/dcoEnv8Line2 added to Patch. Voice now applies DCA/DCW/DCO per-line before mixing (hardware architecture). Sysex parser fills line 2 data from offset +57. ValueTree persistence as dca2/dcw2/dco2 nodes. |
 | `79c16d0` | **8-stage envelope visual display** — Envelope8Renderer.h shared helper. DCA/DCW displays show actual step data (rates, levels, sustain/end markers, step numbers) when 8-stage mode is active. Auto-switches to ADSR rendering when env8 is disabled. |
@@ -223,16 +227,16 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
-   Set sustain point and end step.
-
-2. **Missing hardware controls:** portamento, bend range, octave range,
+1. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-3. **.syx file loading from disk.** Add a file browser button.
+2. **.syx file loading from disk.** Add a file browser button.
 
-4. **AB verification.** Compare output against real hardware recordings
+3. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
+
+4. **End step editing UI.** Currently end step is read-only from ROM
+   presets. Could add shift+click or a modifier to set end step.
 
 ## Test Coverage
 
