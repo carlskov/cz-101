@@ -16,6 +16,12 @@ float mixGain (int level) noexcept
 {
     return level <= 0 ? 0.0f : std::pow (std::clamp (level, 0, 99) / 99.0f, 1.5f);
 }
+
+// Normalize a 0-99 level to 0.0-1.0 for the hardware oscillator's volume curve.
+float hwVolume (int level) noexcept
+{
+    return std::clamp (level / 99.0f, 0.0f, 1.0f);
+}
 } // namespace
 
 void Voice::prepare (double newSampleRate) noexcept
@@ -23,8 +29,11 @@ void Voice::prepare (double newSampleRate) noexcept
     sampleRate = newSampleRate;
 
     PhaseDistortionOscillator::initialise();
+    Upd933Oscillator::initialise();
     osc1.setSmoothing (150.0, sampleRate);
     osc2.setSmoothing (150.0, sampleRate);
+    hwOsc1.setSampleRate (sampleRate);
+    hwOsc2.setSampleRate (sampleRate);
 
     dca.setSampleRate (sampleRate);
     dcw.setSampleRate (sampleRate);
@@ -58,6 +67,8 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
     const double randomPhase = (double) ((order * 2654435761ull) % 100000ull) / 100000.0;
     osc1.reset (randomPhase);
     osc2.reset (randomPhase);
+    hwOsc1.reset (randomPhase);
+    hwOsc2.reset (randomPhase);
 
     frequency = pitchmath::noteToHz (note);
 
@@ -126,20 +137,46 @@ void Voice::renderInto (float& outMono) noexcept
     const double freq = frequency * std::pow (2.0, (double) semitones / 12.0);
     const double freq2 = freq * (double) line2Ratio;
 
-    using W = PhaseDistortionOscillator::Wave;
-    const auto wave1 = static_cast<W> (std::clamp (patch.line1.wave, 0, 2));
-    const float gain1 = lineGain (patch.line1.level);
-    const float gain2 = lineGain (patch.line2.level);
+    float l1 = 0.0f, l2 = 0.0f;
+    float out = 0.0f;
 
-    // Line 1 (the carrier) uses the DCW envelope; line 2 is read at line 1's
-    // already-bent phase so the timbre is consistent, with its own level.
-    osc2.setAmount (amount);
-    const float l1 = osc1.process (freq, amount, wave1, gain1, sampleRate);
-    const float l2 = osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
+    if (patch.hardwareMode)
+    {
+        // ---- hardware-accurate uPD933 path -------------------------------
+        // Each line is an independent uPD933 voice with its own waveform,
+        // window function, and volume. DCW amount is shared (from the DCW env).
+        const float dcwNormalized = std::clamp (amount / 99.0f, 0.0f, 1.0f);
+        const float vol1 = hwVolume (patch.line1.level);
+        const float vol2 = hwVolume (patch.line2.level);
+        const int w1 = std::clamp (patch.line1.wave, 0, 7);
+        const int w2 = std::clamp (patch.line2.wave, 0, 7);
+        const int win1 = std::clamp (patch.line1.window, 0, 7);
+        const int win2 = std::clamp (patch.line2.window, 0, 7);
 
-    // ---- sum the lines, then ring modulation and noise -------------------
-    const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
-    float out = resonanceScale * (PhaseDistortionOscillator::waveGain (wave1) * l1 + l2);
+        l1 = hwOsc1.process (freq, w1, w1, win1, dcwNormalized, vol1);
+        l2 = hwOsc2.process (freq2, w2, w2, win2, dcwNormalized, vol2);
+
+        out = l1 + l2;
+    }
+    else
+    {
+        // ---- vintage mathematical approximation --------------------------
+        using W = PhaseDistortionOscillator::Wave;
+        const auto wave1 = static_cast<W> (std::clamp (patch.line1.wave, 0, 2));
+        const float gain1 = lineGain (patch.line1.level);
+        const float gain2 = lineGain (patch.line2.level);
+
+        // Line 1 (the carrier) uses the DCW envelope; line 2 is read at line 1's
+        // already-bent phase so the timbre is consistent, with its own level.
+        osc2.setAmount (amount);
+        l1 = osc1.process (freq, amount, wave1, gain1, sampleRate);
+        l2 = osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
+
+        const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
+        out = resonanceScale * (PhaseDistortionOscillator::waveGain (wave1) * l1 + l2);
+    }
+
+    // ---- ring modulation and noise (shared by both paths) -------------------
 
     if (ringLevel > 0.0f)
         out += 2.0f * ringLevel * l1 * l2;

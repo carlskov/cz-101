@@ -52,6 +52,40 @@ way the hardware's phase distortion does. DCW key follow, DCA key follow and
 DCA velocity are modelled, the envelope attack is a two-stage (peak then a
 short drop), releases are curved and long, and vibrato is a delayed-fade LFO.
 
+## Hardware-accurate mode (uPD933)
+
+The default oscillator uses the mathematical `phi^(1+4c²)` approximation
+described above. Setting `Patch::hardwareMode = true` switches to a
+cycle-accurate model of the NEC uPD933 phase-distortion chip, ported from
+MAME's behavioural model (`docs/reference/upd933_ref.cpp`, by Devin Acker).
+
+The hardware takes a fundamentally different approach: instead of a
+power-function distortion, it stores a single **2048-entry raised-cosine
+table** and derives all eight waveforms by **piecewise-linear phase warping**
+around a pivot point set by the DCW amount:
+
+```
+pivot = 0x400 - dcw          dcw = 0…0x400 (11-bit)
+pos   = phase & 0x7ff        11-bit position within the cycle
+```
+
+Each of the 8 waveforms (SAW, SQUARE, PULSE, DOUBLE SINE, SAW/PULSE, RESO 1/2/3)
+has its own warping algorithm, and 8 window functions (none, ramp, triangle,
+half-ramps, inverted triangles) shape the result further. The hardware also
+limits maximum DCW at higher notes (`dcw_limit`) to prevent aliasing.
+
+| Feature | Vintage mode | Hardware mode |
+|---------|-------------|---------------|
+| Waveforms | 3 (SAW/SQR/PLS) | 8 (all CZ waves) |
+| Windows | none | 8 window functions |
+| Distortion | `phi^(1+4c²)` | piecewise-linear pivot |
+| Cosine table | band-limited triangle | raised cosine (hw formula) |
+| Volume curve | squared with floor | exponential (hw table) |
+| DCW limiting | none | frequency-dependent |
+
+Reference files: `docs/reference/upd933_ref.{cpp,h}` (MAME model),
+`docs/reference/upd933_cosine.hex` (the 2048-entry cosine table).
+
 ## Parameters
 
 Every parameter is a discrete step, exactly like the instrument's block

@@ -20,6 +20,7 @@ add_library(cz101_dsp STATIC
     src/dsp/EnvelopeGenerator.cpp
     src/dsp/Lfo.cpp
     src/dsp/PhaseDistortionOscillator.cpp
+    src/dsp/Upd933Oscillator.cpp
     src/dsp/SynthEngine.cpp
     src/dsp/Voice.cpp)
 target_include_directories(cz101_dsp PUBLIC src)

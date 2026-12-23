@@ -4,6 +4,7 @@
 #include "Lfo.h"
 #include "Patch.h"
 #include "PhaseDistortionOscillator.h"
+#include "Upd933Oscillator.h"
 #include "WhiteNoise.h"
 
 namespace cz101
@@ -44,6 +45,8 @@ public:
 private:
     PhaseDistortionOscillator osc1;
     PhaseDistortionOscillator osc2;
+    Upd933Oscillator hwOsc1;
+    Upd933Oscillator hwOsc2;
 
     EnvelopeGenerator dca;
     EnvelopeGenerator dcw;
