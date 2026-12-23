@@ -108,6 +108,14 @@ void CZ101Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     engine.setMasterLevel ((float) Parameters::getInt (apvts, pid::outputLevel) / 100.0f);
     engine.setChorusAmount ((float) Parameters::getInt (apvts, pid::chorus) / 99.0f);
 
+    // Portamento settings (hardware PORTAMENTO TIME + on/off)
+    const bool portaOn = Parameters::getInt (apvts, pid::portamentoOn) != 0;
+    const int portaTime = Parameters::getInt (apvts, pid::portamentoTime);
+    // Map 0-99 to 0-2 seconds (exponential curve, matching hardware feel)
+    const double portaSeconds = portaTime <= 0 ? 0.0
+        : 0.02 * std::pow (100.0, (double) portaTime / 99.0);
+    engine.setPortamento (portaOn, portaSeconds);
+
     auto* left = buffer.getWritePointer (0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : left;
 
@@ -128,6 +136,16 @@ void CZ101Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 engine.noteOn (message.getNoteNumber(), message.getFloatVelocity());
             else if (message.isNoteOff())
                 engine.noteOff (message.getNoteNumber());
+            else if (message.isPitchWheel())
+            {
+                // MIDI pitch bend: 14-bit value, center at 8192.
+                // Map to semitones using the bend range parameter.
+                const int bendValue = message.getPitchWheelValue();  // 0..16383
+                const float normalized = ((float) bendValue - 8192.0f) / 8192.0f;  // -1..+1
+                const int bendRange = Parameters::getInt (apvts, pid::bendRange);
+                pitchBendSemitones = normalized * (float) bendRange;
+                engine.setPitchBend (pitchBendSemitones);
+            }
             else if (message.isAllNotesOff() || message.isAllSoundOff())
                 engine.allNotesOff();
         }

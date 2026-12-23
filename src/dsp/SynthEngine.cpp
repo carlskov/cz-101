@@ -40,8 +40,13 @@ void SynthEngine::setPatch (const Patch& newPatch) noexcept
     // Forward to active voices so held notes respond to parameter changes,
     // matching the hardware's continuous panel scanning.
     for (auto& v : voices)
+    {
         if (v.isActive())
+        {
             v.setPatch (newPatch);
+            v.setPitchBend (pitchBendSemitones);
+        }
+    }
 }
 
 int SynthEngine::findVoiceForNoteOn (int midiNote) const noexcept
@@ -80,13 +85,43 @@ int SynthEngine::findVoiceForNoteOn (int midiNote) const noexcept
     return best;
 }
 
+void SynthEngine::setPitchBend (float semitones) noexcept
+{
+    pitchBendSemitones = semitones;
+    for (auto& v : voices)
+        if (v.isActive())
+            v.setPitchBend (semitones);
+}
+
 void SynthEngine::noteOn (int midiNote, float velocity) noexcept
 {
     const int index = findVoiceForNoteOn (midiNote);
     auto& v = voices[(size_t) index];
     v.setPatch (patch);
+    v.setPitchBend (pitchBendSemitones);
     lastTriggered = ++noteCounter;
-    v.start (midiNote, velocity, lastTriggered);
+
+    // Portamento: if enabled and another note is currently held, glide
+    // from the last note's frequency to the new note's frequency.
+    double glideFromHz = 0.0;
+    double glideTimeSec = 0.0;
+
+    if (portamentoEnabled && portamentoTime > 0.0)
+    {
+        // Find a currently held note to glide from
+        for (const auto& voice : voices)
+        {
+            if (voice.isActive() && voice.isHeld() && voice.getStartOrder() != lastTriggered)
+            {
+                glideFromHz = lastNoteFrequency;
+                glideTimeSec = portamentoTime;
+                break;
+            }
+        }
+    }
+
+    v.start (midiNote, velocity, lastTriggered, glideFromHz, glideTimeSec);
+    lastNoteFrequency = pitchmath::noteToHz (midiNote);
     status.lastNote = midiNote;
 }
 

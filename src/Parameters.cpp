@@ -49,6 +49,9 @@ constexpr ParamInfo paramInfo[] =
     { pid::detune,        "Detune",         0,  99, 50 },
     { pid::octaveRange,   "Octave Range",   0,   2,  1 },
     { pid::lineSelect,    "Line Select",    0,   3,  3 },
+    { pid::bendRange,     "Bend Range",     0,  12,  2 },
+    { pid::portamentoTime, "Portamento",    0,  99,  0 },
+    { pid::portamentoOn,  "Porta On/Off",   0,   1,  0 },
     { pid::chorus,        "Chorus",         0,  99, 40 },
     { pid::outputLevel,   "Output",         0, 100, 80 },
 };
@@ -63,7 +66,8 @@ bool isChoiceParameter (int id) noexcept
     return id == pid::line1Wave || id == pid::line2Wave || id == pid::resonance
         || id == pid::oscMode || id == pid::vibratoWave || id == pid::pitchEnvDir
         || id == pid::line1Window || id == pid::line2Window
-        || id == pid::octaveRange || id == pid::lineSelect;
+        || id == pid::octaveRange || id == pid::lineSelect
+        || id == pid::portamentoOn;
 }
 
 juce::String choiceText (int id, int value)
@@ -100,6 +104,7 @@ juce::String choiceText (int id, int value)
             static const char* names[] = { "1", "2", "1+1'", "1+2'" };
             return names[juce::jlimit (0, 3, value)];
         }
+        case pid::portamentoOn:  return value == 0 ? "OFF" : "ON";
         default:                 return {};
     }
 }
@@ -142,6 +147,9 @@ juce::String Parameters::paramId (int id)
         case pid::detune:        return "detune";
         case pid::octaveRange:   return "octave_range";
         case pid::lineSelect:    return "line_select";
+        case pid::bendRange:     return "bend_range";
+        case pid::portamentoTime: return "portamento_time";
+        case pid::portamentoOn:  return "portamento_on";
         case pid::chorus:        return "chorus";
         case pid::outputLevel:   return "output";
         default:                 return {};

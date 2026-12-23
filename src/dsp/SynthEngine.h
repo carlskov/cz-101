@@ -42,6 +42,17 @@ public:
     void setMasterLevel (float gain) noexcept { masterLevel = std::clamp (gain, 0.0f, 1.0f); }
     void setChorusAmount (float amount) noexcept { chorus.setAmount (amount); }
 
+    /** Pitch bend offset in semitones (from MIDI pitch wheel + bend range).
+        Forwarded to all active voices so held notes respond in real-time. */
+    void setPitchBend (float semitones) noexcept;
+
+    /** Portamento settings (hardware PORTAMENTO TIME + on/off). */
+    void setPortamento (bool enabled, int timeSeconds) noexcept
+    {
+        portamentoEnabled = enabled;
+        portamentoTime = timeSeconds;
+    }
+
     void renderSample (float& left, float& right) noexcept;
     Status getStatus() const noexcept { return status; }
 
@@ -60,6 +71,12 @@ private:
     float dcIn = 0.0f;
     float dcOut = 0.0f;
     Status status;
+
+    // Performance controls
+    float pitchBendSemitones = 0.0f;
+    bool portamentoEnabled = false;
+    double portamentoTime = 0.0;       // seconds
+    double lastNoteFrequency = 440.0;  // for portamento glide start
 };
 
 } // namespace cz101

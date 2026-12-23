@@ -29,8 +29,12 @@ class Voice
 public:
     void prepare (double newSampleRate) noexcept;
     void setPatch (const Patch& newPatch) noexcept;
+    void setPitchBend (float semitones) noexcept { pitchBendSemitones = semitones; }
 
-    void start (int midiNote, float velocity, uint64_t order) noexcept;
+    /** Start with optional portamento glide from a previous frequency.
+        glideFromHz <= 0 means no glide (start at target immediately). */
+    void start (int midiNote, float velocity, uint64_t order,
+                double glideFromHz = 0.0, double glideTimeSec = 0.0) noexcept;
     void release() noexcept;
 
     /** Adds one sample to `outMono` and advances the envelopes. */
@@ -85,6 +89,14 @@ private:
     double frequency = 440.0;
     double pitchEnvDuration = 0.0;
     double pitchEnvProgress = 1.0;
+    float pitchBendSemitones = 0.0f;
+
+    // Portamento glide state
+    double glideStartFreq = 0.0;
+    double glideTargetFreq = 0.0;
+    double glideDuration = 0.0;
+    double glideProgress = 1.0;  // 1.0 = glide complete
+
     int note = 60;
     uint64_t startOrder = 0;
     float gain = 0.0f;

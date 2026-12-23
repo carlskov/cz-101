@@ -1,7 +1,7 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `43a66d2`)
-> Status: 52/52 tests + MAME comparison (182,783 checks) passing, clean working tree
+> Last updated: 2026-12-23 (commit `d79fe7a`)
+> Status: 52/52 tests + MAME verification passing, clean working tree
 
 ## Project Goal
 
@@ -86,8 +86,10 @@ render window). Not caused by recent changes.
    the TONE panel. Note: window functions are not exposed in CZ-101
    sysex data — they default to 0 (---) for ROM presets.
 
-6. **Missing hardware controls:** portamento, bend range, octave range,
-   line select (1, 2, 1+1', 1+2').
+6. **~~Missing hardware controls~~ PARTIALLY DONE.** Octave range
+   (-1/0/+1) and line select (1/2/1+1'/1+2') implemented (commit
+   `d79fe7a`). Still missing: portamento time (0-99), bend range (0-12)
+   — these are performance controls requiring MIDI handling.
 
 7. **Pitch env semantics differ.** Plugin uses one-shot ±24 semitone sweep;
    hardware DCO envelope uses LEVEL where 66 = +1 octave. (The 8-stage DCO

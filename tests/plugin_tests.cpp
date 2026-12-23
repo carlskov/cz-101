@@ -249,6 +249,9 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::detune,       0,  99, 50, "simplified: hw detune is +/- OCT 0-3 + NOTE 0-11 + FINE 0-60" },
     { cz101::pid::octaveRange,  0,   2,  1, "hw: OCTAVE RANGE = -1/0/+1 (stored 0/1/2, displayed -1/0/+1)" },
     { cz101::pid::lineSelect,   0,   3,  3, "hw: LINE SELECT = 1/2/1+1'/1+2'" },
+    { cz101::pid::bendRange,    0,  12,  2, "hw: BEND RANGE = 0-12 semitones" },
+    { cz101::pid::portamentoTime, 0, 99,  0, "hw: PORTAMENTO TIME = 0-99" },
+    { cz101::pid::portamentoOn, 0,   1,  0, "hw: PORTAMENTO on/off (MIDI CC 65)" },
     { cz101::pid::chorus,       0,  99, 40, "ext: no chorus on the CZ-101" },
     { cz101::pid::outputLevel,  0, 100, 80, "ext: hw volume is a physical knob, not patch data" },
 };
@@ -478,7 +481,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 32);   // 15 tone + 6 envelope + 11 mod
+    CHECK (strips.size() == 35);   // 15 tone + 6 envelope + 14 mod
 
     int stripsFullyChecked = 0;
 
@@ -529,7 +532,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 32);
+    CHECK (stripsFullyChecked == 35);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)

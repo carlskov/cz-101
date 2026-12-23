@@ -108,10 +108,11 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
         panelEnvelope.addAndMakeVisible (*envelopeStrips[i]);
     }
 
-    const std::array<int, 11> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
+    const std::array<int, 14> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
                                        pid::vibratoWave, pid::pitchEnv, pid::pitchEnvDir,
                                        pid::modLevel, pid::noiseLevel, pid::detune,
-                                       pid::octaveRange, pid::lineSelect };
+                                       pid::octaveRange, pid::lineSelect,
+                                       pid::bendRange, pid::portamentoTime, pid::portamentoOn };
 
     for (size_t i = 0; i < modStrips.size(); ++i)
     {
@@ -290,7 +291,7 @@ void CZ101Editor::resized()
         dcaDisplay->setBounds (displayArea);
     }
 
-    layoutStrips (panelMod, modStrips, 3);
+    layoutStrips (panelMod, modStrips, 4);
 
     // Keyboard: stretch the keys so the visible range fills its row exactly.
     const int whiteKeys = countWhiteKeys (keyboard.getLowestVisibleKey(),

@@ -96,7 +96,8 @@ void Voice::setPatch (const Patch& newPatch) noexcept
     }
 }
 
-void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
+void Voice::start (int midiNote, float velocity, uint64_t order,
+                   double glideFromHz, double glideTimeSec) noexcept
 {
     note = std::clamp (midiNote, 0, 127);
     startOrder = order;
@@ -109,6 +110,20 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
     upd933Osc2.reset (randomPhase);
 
     frequency = pitchmath::noteToHz (note);
+
+    // Portamento glide setup
+    if (glideFromHz > 0.0 && glideTimeSec > 0.0)
+    {
+        glideStartFreq = glideFromHz;
+        glideTargetFreq = frequency;
+        glideDuration = glideTimeSec;
+        glideProgress = 0.0;
+        frequency = glideStartFreq;  // Start at glide source
+    }
+    else
+    {
+        glideProgress = 1.0;  // No glide
+    }
 
     // Velocity is applied in proportion to the DCA velocity setting (0..3).
     const float vel = std::clamp (velocity, 0.0f, 1.0f);
@@ -254,11 +269,24 @@ void Voice::renderInto (float& outMono) noexcept
 
     lastDcw = amount1;
 
+    // Portamento glide: interpolate frequency from start to target.
+    double currentFreq = frequency;
+    if (glideProgress < 1.0)
+    {
+        glideProgress += 1.0 / (glideDuration * sampleRate);
+        const double p = std::min (glideProgress, 1.0);
+        // Exponential glide (constant semitone rate) sounds more natural
+        currentFreq = glideStartFreq * std::pow (glideTargetFreq / glideStartFreq, p);
+    }
+
     // Octave range: -1, 0, +1 octave transpose (hardware OCTAVE RANGE).
     const double octaveMul = std::pow (2.0, (double) patch.octaveRange);
 
-    const double freq1 = frequency * octaveMul * std::pow (2.0, (double) semitones1 / 12.0);
-    const double freq2 = frequency * octaveMul * std::pow (2.0, (double) semitones2 / 12.0) * (double) line2Ratio;
+    // Pitch bend: additional semitone offset from MIDI pitch wheel.
+    const double bendMul = std::pow (2.0, (double) pitchBendSemitones / 12.0);
+
+    const double freq1 = currentFreq * octaveMul * bendMul * std::pow (2.0, (double) semitones1 / 12.0);
+    const double freq2 = currentFreq * octaveMul * bendMul * std::pow (2.0, (double) semitones2 / 12.0) * (double) line2Ratio;
 
     // Line select: 0=line1 only, 1=line2 only, 2=1+1', 3=1+2'.
     // 1+1' means both lines play the same waveform (line 2 detuned).

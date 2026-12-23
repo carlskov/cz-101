@@ -78,6 +78,7 @@ private:
     ScopeFifo scopeFifo;
     juce::MidiKeyboardState keyboardState;
     double currentSampleRate = 44100.0;
+    float pitchBendSemitones = 0.0f;  // Current pitch bend offset in semitones
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ101Processor)
 };

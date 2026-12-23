@@ -30,6 +30,9 @@ enum
     modLevel, noiseLevel, detune,
     octaveRange,          // -1/0/+1: octave transpose
     lineSelect,           // 0=1, 1=2, 2=1+1', 3=1+2'
+    bendRange,            // 0-12 semitones: pitch bend depth (hw BEND RANGE)
+    portamentoTime,       // 0-99: glide time (hw PORTAMENTO TIME)
+    portamentoOn,         // 0=off, 1=on (hw PORTAMENTO switch / MIDI CC 65)
     chorus, outputLevel,
 
     numParams
