@@ -29,15 +29,27 @@ public:
     explicit WaveformDisplay (CZ101Processor& processor);
 
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void timerCallback() override;
     void renderWaveform();
     void renderEnvelope();
+    juce::Rectangle<int> getEnvelopeArea() const;
 
     CZ101Processor& proc;
     std::vector<float> points;       // waveform cycle data
     std::vector<float> envelopePoints; // envelope contour data
+
+    // 8-stage editor state (for DCW envelope, left pane)
+    int selectedStep = -1;
+    bool isDragging = false;
+    juce::Point<float> dragStartPos;
+    int dragStartRate = 0;
+    int dragStartLevel = 0;
 
     // Cache key: re-render only when relevant parameters change
     int lastWave = -1;

@@ -12,12 +12,132 @@ namespace cz101
 WaveformDisplay::WaveformDisplay (CZ101Processor& processor)
     : proc (processor)
 {
-    setInterceptsMouseClicks (false, false);
+    setInterceptsMouseClicks (true, false);
     points.resize (numPoints);
     envelopePoints.resize (numEnvPoints);
     renderWaveform();
     renderEnvelope();
     startTimerHz (15);
+}
+
+juce::Rectangle<int> WaveformDisplay::getEnvelopeArea() const
+{
+    auto area = getLocalBounds().reduced (6);
+    area.removeFromTop (12);  // label area
+    const int splitX = area.getX() + (int) ((float) area.getWidth() * 0.45f);
+    return area.withRight (splitX - 2);
+}
+
+void WaveformDisplay::mouseDown (const juce::MouseEvent& e)
+{
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (! (patch.use8StageEnvelopes && patch.dcwEnv8.enabled))
+        return;
+
+    const auto envArea = getEnvelopeArea();
+    if (! envArea.contains (e.position.toInt()))
+        return;  // Click was in the waveform pane, not the envelope pane.
+
+    if (e.mods.isRightButtonDown())
+    {
+        // Right-click: toggle sustain point.
+        const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
+        if (step >= 0)
+        {
+            auto env8 = proc.parameters().state.getChildWithName ("env8");
+            if (env8.isValid())
+            {
+                auto node = env8.getChildWithName ("dcw");
+                if (node.isValid())
+                {
+                    const int currentSustain = (int) node.getProperty ("sustainStep", -1);
+                    node.setProperty ("sustainStep", currentSustain == step ? -1 : step, nullptr);
+                    repaint();
+                }
+            }
+        }
+        return;
+    }
+
+    // Left-click: select step and begin drag.
+    const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
+    if (step >= 0)
+    {
+        selectedStep = step;
+        isDragging = true;
+        dragStartPos = e.position;
+        dragStartRate = patch.dcwEnv8.steps[step].rate;
+        dragStartLevel = patch.dcwEnv8.steps[step].level;
+        repaint();
+    }
+}
+
+void WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! isDragging || selectedStep < 0)
+        return;
+
+    auto env8 = proc.parameters().state.getChildWithName ("env8");
+    if (! env8.isValid())
+        return;
+
+    auto node = env8.getChildWithName ("dcw");
+    if (! node.isValid())
+        return;
+
+    const float deltaX = e.position.x - dragStartPos.x;
+    const float deltaY = e.position.y - dragStartPos.y;
+
+    const int newRate = std::clamp (dragStartRate + (int) (deltaX / 2.0f), 0, 99);
+    const int newLevel = std::clamp (dragStartLevel - (int) (deltaY), 0, 99);
+
+    node.setProperty ("rate" + juce::String (selectedStep), newRate, nullptr);
+    node.setProperty ("level" + juce::String (selectedStep), newLevel, nullptr);
+
+    if (! (bool) node.getProperty ("enabled", false))
+        node.setProperty ("enabled", true, nullptr);
+
+    repaint();
+}
+
+void WaveformDisplay::mouseUp (const juce::MouseEvent&)
+{
+    isDragging = false;
+}
+
+void WaveformDisplay::mouseWheelMove (const juce::MouseEvent& e,
+                                       const juce::MouseWheelDetails& wheel)
+{
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (! (patch.use8StageEnvelopes && patch.dcwEnv8.enabled))
+        return;
+
+    const auto envArea = getEnvelopeArea();
+    if (! envArea.contains (e.position.toInt()))
+        return;
+
+    const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
+    if (step < 0)
+        return;
+
+    auto env8 = proc.parameters().state.getChildWithName ("env8");
+    if (! env8.isValid())
+        return;
+
+    auto node = env8.getChildWithName ("dcw");
+    if (! node.isValid())
+        return;
+
+    const int currentRate = (int) node.getProperty ("rate" + juce::String (step),
+                                                      patch.dcwEnv8.steps[step].rate);
+    const int delta = wheel.deltaY > 0 ? 1 : -1;
+    const int newRate = std::clamp (currentRate + delta, 0, 99);
+    node.setProperty ("rate" + juce::String (step), newRate, nullptr);
+
+    if (! (bool) node.getProperty ("enabled", false))
+        node.setProperty ("enabled", true, nullptr);
+
+    repaint();
 }
 
 void WaveformDisplay::timerCallback()
@@ -70,6 +190,11 @@ void WaveformDisplay::timerCallback()
         lastLevel2 = patch.line2.level;
         lastDcwEnv8Hash = dcwEnv8Hash;
         lastDcwEnv8Active = dcwEnv8Active;
+
+        // Clear selection if 8-stage DCW was deactivated.
+        if (! dcwEnv8Active)
+            selectedStep = -1;
+
         renderWaveform();
         renderEnvelope();
         repaint();
@@ -245,16 +370,23 @@ void WaveformDisplay::paint (juce::Graphics& g)
 
         if (use8StageDcw)
         {
-            // Render the actual 8-stage Rate/Level envelope.
+            // Render the actual 8-stage Rate/Level envelope with selection.
             Envelope8Renderer::draw (g, envArea, patch.dcwEnv8,
                                      colours::lcdText.withMultipliedAlpha (0.7f),
                                      colours::lcdText.withMultipliedAlpha (0.15f),
-                                     colours::accent);
+                                     colours::accent, selectedStep);
 
             g.setColour (colours::lcdText.withMultipliedAlpha (0.5f));
             g.setFont (printedFont (7.0f, true));
-            g.drawText ("DCW " + Envelope8Renderer::label (patch.dcwEnv8),
-                        envArea.removeFromTop (10), juce::Justification::centredLeft, false);
+
+            juce::String envLabel = "DCW " + Envelope8Renderer::label (patch.dcwEnv8);
+            if (selectedStep >= 0 && selectedStep < 8)
+            {
+                envLabel += " [" + juce::String (selectedStep + 1) + ":R"
+                          + juce::String (patch.dcwEnv8.steps[selectedStep].rate)
+                          + " L" + juce::String (patch.dcwEnv8.steps[selectedStep].level) + "]";
+            }
+            g.drawText (envLabel, envArea.removeFromTop (10), juce::Justification::centredLeft, false);
         }
         else
         {

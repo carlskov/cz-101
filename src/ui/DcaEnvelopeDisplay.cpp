@@ -10,10 +10,123 @@ namespace cz101
 DcaEnvelopeDisplay::DcaEnvelopeDisplay (CZ101Processor& processor)
     : proc (processor)
 {
-    setInterceptsMouseClicks (false, false);
+    setInterceptsMouseClicks (true, false);
     envelopePoints.resize (numPoints);
     renderEnvelope();
     startTimerHz (15);
+}
+
+void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
+{
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (! (patch.use8StageEnvelopes && patch.dcaEnv8.enabled))
+        return;
+
+    auto area = getLocalBounds().reduced (6);
+    area.removeFromTop (12);  // label area
+
+    if (e.mods.isRightButtonDown())
+    {
+        // Right-click: toggle sustain point at the clicked step.
+        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+        if (step >= 0)
+        {
+            auto env8 = proc.parameters().state.getChildWithName ("env8");
+            if (env8.isValid())
+            {
+                auto node = env8.getChildWithName ("dca");
+                if (node.isValid())
+                {
+                    const int currentSustain = (int) node.getProperty ("sustainStep", -1);
+                    node.setProperty ("sustainStep", currentSustain == step ? -1 : step, nullptr);
+                    repaint();
+                }
+            }
+        }
+        return;
+    }
+
+    // Left-click: select step and begin drag.
+    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+    if (step >= 0)
+    {
+        selectedStep = step;
+        isDragging = true;
+        dragStartPos = e.position;
+        dragStartRate = patch.dcaEnv8.steps[step].rate;
+        dragStartLevel = patch.dcaEnv8.steps[step].level;
+        repaint();
+    }
+}
+
+void DcaEnvelopeDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! isDragging || selectedStep < 0)
+        return;
+
+    auto env8 = proc.parameters().state.getChildWithName ("env8");
+    if (! env8.isValid())
+        return;
+
+    auto node = env8.getChildWithName ("dca");
+    if (! node.isValid())
+        return;
+
+    const float deltaX = e.position.x - dragStartPos.x;
+    const float deltaY = e.position.y - dragStartPos.y;
+
+    // Horizontal drag → RATE (0-99). 200px = full range.
+    // Vertical drag → LEVEL (0-99). 100px = full range (up = increase).
+    const int newRate = std::clamp (dragStartRate + (int) (deltaX / 2.0f), 0, 99);
+    const int newLevel = std::clamp (dragStartLevel - (int) (deltaY), 0, 99);
+
+    node.setProperty ("rate" + juce::String (selectedStep), newRate, nullptr);
+    node.setProperty ("level" + juce::String (selectedStep), newLevel, nullptr);
+
+    // Ensure the envelope is enabled (re-activate if it was disabled).
+    if (! (bool) node.getProperty ("enabled", false))
+        node.setProperty ("enabled", true, nullptr);
+
+    repaint();
+}
+
+void DcaEnvelopeDisplay::mouseUp (const juce::MouseEvent&)
+{
+    isDragging = false;
+}
+
+void DcaEnvelopeDisplay::mouseWheelMove (const juce::MouseEvent& e,
+                                          const juce::MouseWheelDetails& wheel)
+{
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (! (patch.use8StageEnvelopes && patch.dcaEnv8.enabled))
+        return;
+
+    auto area = getLocalBounds().reduced (6);
+    area.removeFromTop (12);
+
+    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+    if (step < 0)
+        return;
+
+    auto env8 = proc.parameters().state.getChildWithName ("env8");
+    if (! env8.isValid())
+        return;
+
+    auto node = env8.getChildWithName ("dca");
+    if (! node.isValid())
+        return;
+
+    const int currentRate = (int) node.getProperty ("rate" + juce::String (step),
+                                                      patch.dcaEnv8.steps[step].rate);
+    const int delta = wheel.deltaY > 0 ? 1 : -1;
+    const int newRate = std::clamp (currentRate + delta, 0, 99);
+    node.setProperty ("rate" + juce::String (step), newRate, nullptr);
+
+    if (! (bool) node.getProperty ("enabled", false))
+        node.setProperty ("enabled", true, nullptr);
+
+    repaint();
 }
 
 void DcaEnvelopeDisplay::timerCallback()
@@ -45,6 +158,11 @@ void DcaEnvelopeDisplay::timerCallback()
         lastRelease = patch.dcaRelease;
         lastEnv8Hash = env8Hash;
         lastEnv8Active = env8Active;
+
+        // Clear selection if 8-stage mode was deactivated.
+        if (! env8Active)
+            selectedStep = -1;
+
         renderEnvelope();
         repaint();
     }
@@ -108,16 +226,23 @@ void DcaEnvelopeDisplay::paint (juce::Graphics& g)
 
     if (use8Stage)
     {
-        // Render the actual 8-stage Rate/Level envelope.
+        // Render the actual 8-stage Rate/Level envelope with selection highlight.
         Envelope8Renderer::draw (g, area, patch.dcaEnv8,
                                  colours::lcdText.withMultipliedAlpha (0.8f),
                                  colours::lcdText.withMultipliedAlpha (0.15f),
-                                 colours::accent);
+                                 colours::accent, selectedStep);
 
         g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
         g.setFont (printedFont (8.0f, true));
-        g.drawText ("DCA " + Envelope8Renderer::label (patch.dcaEnv8),
-                    labelArea, juce::Justification::centredLeft, false);
+
+        juce::String labelText = "DCA " + Envelope8Renderer::label (patch.dcaEnv8);
+        if (selectedStep >= 0 && selectedStep < 8)
+        {
+            labelText += "  [" + juce::String (selectedStep + 1) + ": R"
+                       + juce::String (patch.dcaEnv8.steps[selectedStep].rate)
+                       + " L" + juce::String (patch.dcaEnv8.steps[selectedStep].level) + "]";
+        }
+        g.drawText (labelText, labelArea, juce::Justification::centredLeft, false);
     }
     else
     {

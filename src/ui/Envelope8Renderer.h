@@ -102,11 +102,44 @@ public:
         return data;
     }
 
+    /** Hit-test: find which step segment contains the given screen position.
+
+        Returns the step index (0-7), or -1 if outside any step segment.
+        `area` is the display bounds used for rendering. */
+    static int hitTest (juce::Point<float> screenPos, juce::Rectangle<int> area,
+                        const Patch::Envelope8Data& env) noexcept
+    {
+        const auto data = compute (env);
+        if (data.points.empty() || data.stepBoundaries.empty())
+            return -1;
+
+        const float w = (float) area.getWidth();
+        const float x0 = (float) area.getX();
+
+        // Convert to normalized x (0-1).
+        const float nx = (screenPos.x - x0) / w;
+        if (nx < 0.0f || nx > 1.0f)
+            return -1;
+
+        // Find which step segment this x falls into.
+        // Step i spans from stepBoundaries[i-1] to stepBoundaries[i].
+        float prevBoundary = 0.0f;
+        for (int i = 0; i < (int) data.stepBoundaries.size(); ++i)
+        {
+            const float boundary = data.stepBoundaries[(size_t) i];
+            if (nx >= prevBoundary && nx <= boundary)
+                return i;
+            prevBoundary = boundary;
+        }
+
+        return -1;
+    }
+
     /** Draw the 8-stage envelope into the given area. */
     static void draw (juce::Graphics& g, juce::Rectangle<int> area,
                       const Patch::Envelope8Data& env,
                       juce::Colour lineColour, juce::Colour fillColour,
-                      juce::Colour markerColour) noexcept
+                      juce::Colour markerColour, int selectedStep = -1) noexcept
     {
         const auto data = compute (env);
         if (data.points.empty())
@@ -143,6 +176,35 @@ public:
         // Draw the envelope line.
         g.setColour (lineColour);
         g.strokePath (path, juce::PathStrokeType (1.2f));
+
+        // Highlight the selected step segment.
+        if (selectedStep >= 0 && selectedStep < (int) data.stepBoundaries.size())
+        {
+            const float segStart = selectedStep == 0 ? 0.0f
+                : data.stepBoundaries[(size_t) selectedStep - 1];
+            const float segEnd = data.stepBoundaries[(size_t) selectedStep];
+            const float sx1 = x0 + segStart * w;
+            const float sx2 = x0 + segEnd * w;
+
+            // Draw a highlighted overlay on the selected segment.
+            g.setColour (markerColour.withMultipliedAlpha (0.25f));
+            g.fillRect (juce::Rectangle<float> (sx1, (float) area.getY(),
+                                                 sx2 - sx1, (float) area.getHeight()));
+
+            // Draw the segment line thicker.
+            if (selectedStep + 1 < (int) data.points.size())
+            {
+                const auto p1 = toScreen (data.points[(size_t) selectedStep]);
+                const auto p2 = toScreen (data.points[(size_t) selectedStep + 1]);
+                g.setColour (markerColour);
+                g.drawLine (p1.x, p1.y, p2.x, p2.y, 2.5f);
+
+                // Draw a handle circle at the target point.
+                g.fillEllipse (p2.x - 4.0f, p2.y - 4.0f, 8.0f, 8.0f);
+                g.setColour (colours::lcd);
+                g.fillEllipse (p2.x - 2.0f, p2.y - 2.0f, 4.0f, 4.0f);
+            }
+        }
 
         // Draw step boundary tick marks.
         g.setColour (markerColour.withMultipliedAlpha (0.3f));

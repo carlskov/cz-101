@@ -13,6 +13,14 @@ namespace cz101
     Renders the attack/decay/sustain/release shape using the same timing
     model as the EnvelopeGenerator. Updates in real-time as the user tweaks
     DCA envelope parameters.
+
+    When 8-stage mode is active, the display is interactive:
+    - Click a step segment to select it
+    - Drag up/down to edit the step's LEVEL
+    - Drag left/right to edit the step's RATE
+    - Scroll wheel to fine-tune RATE
+    - Right-click to toggle sustain point
+    Changes are written directly to the ValueTree and take effect immediately.
 */
 class DcaEnvelopeDisplay : public juce::Component,
                            private juce::Timer
@@ -21,6 +29,10 @@ public:
     explicit DcaEnvelopeDisplay (CZ101Processor& processor);
 
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void timerCallback() override;
@@ -35,6 +47,13 @@ private:
     int lastRelease = -1;
     int lastEnv8Hash = -1;
     bool lastEnv8Active = false;
+
+    // 8-stage editor state
+    int selectedStep = -1;
+    bool isDragging = false;
+    juce::Point<float> dragStartPos;
+    int dragStartRate = 0;
+    int dragStartLevel = 0;
 
     static constexpr int numPoints = 128;
 };
