@@ -18,7 +18,6 @@ add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
 # ---------------------------------------------------------------------------
 add_library(cz101_dsp STATIC
     src/dsp/EnvelopeGenerator.cpp
-    src/dsp/Lfo.cpp
     src/dsp/PhaseDistortionOscillator.cpp
     src/dsp/Upd933Oscillator.cpp
     src/dsp/SynthEngine.cpp

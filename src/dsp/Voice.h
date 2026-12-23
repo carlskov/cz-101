@@ -2,7 +2,6 @@
 
 #include "EnvelopeGenerator.h"
 #include "EnvelopeGenerator8.h"
-#include "Lfo.h"
 #include "Patch.h"
 #include "PhaseDistortionOscillator.h"
 #include "Upd933Oscillator.h"
@@ -37,8 +36,11 @@ public:
                 double glideFromHz = 0.0, double glideTimeSec = 0.0) noexcept;
     void release() noexcept;
 
-    /** Adds one sample to `outMono` and advances the envelopes. */
-    void renderInto (float& outMono) noexcept;
+    /** Adds one sample to `outMono` and advances the envelopes.
+        `vibratoSemitones` is the shared hardware vibrato LFO's current
+        pitch offset (the engine owns the single shared LFO, as on the
+        hardware where all voices use the same channel LFO). */
+    void renderInto (float& outMono, float vibratoSemitones) noexcept;
 
     bool isActive() const noexcept
     {
@@ -81,7 +83,6 @@ private:
     EnvelopeGenerator8 dca8Line2;  // 8-stage DCA line 2
     EnvelopeGenerator8 dcw8Line2;  // 8-stage DCW line 2
     EnvelopeGenerator8 dco8Line2;  // 8-stage DCO line 2 (pitch)
-    Lfo vibrato;
     WhiteNoise noise;
 
     Patch patch;

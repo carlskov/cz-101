@@ -10,16 +10,17 @@ namespace cz101
 
 namespace detail
 {
-// Vibrato wave byte -> wave number (1-4)
+// Vibrato wave byte -> Lfo::Shape (0 triangle, 1 square, 2 saw up, 3 saw down).
+// Hardware bytes: 0x08 triangle, 0x02 square, 0x04 saw up, 0x20 saw down.
 constexpr int vibWaveFromByte (uint8_t b) noexcept
 {
     switch (b)
     {
-        case 0x08: return 1;  // triangle
+        case 0x08: return 0;  // triangle
+        case 0x02: return 1;  // square
         case 0x04: return 2;  // saw up
         case 0x20: return 3;  // saw down
-        case 0x02: return 4;  // square
-        default:   return 1;
+        default:   return 0;
     }
 }
 
@@ -351,7 +352,7 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     out.vibrato = preset.vibratoDepth;
     out.vibratoRate = preset.vibratoRate;
     out.vibratoDelay = preset.vibratoDelay;
-    out.vibratoWave = std::clamp (preset.vibratoWave - 1, 0, 3);  // 1-4 -> 0-3
+    out.vibratoWave = preset.vibratoWave;
 
     return true;
 }

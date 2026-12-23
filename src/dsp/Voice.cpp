@@ -46,7 +46,6 @@ void Voice::prepare (double newSampleRate) noexcept
     dca8Line2.setSampleRate (sampleRate);
     dcw8Line2.setSampleRate (sampleRate);
     dco8Line2.setSampleRate (sampleRate);
-    vibrato.setSampleRate (sampleRate);
 
     dca.reset();
     dcw.reset();
@@ -56,7 +55,6 @@ void Voice::prepare (double newSampleRate) noexcept
     dca8Line2.reset();
     dcw8Line2.reset();
     dco8Line2.reset();
-    vibrato.reset();
     smoothedGain = 0.0f;
     smoothedGainLine2 = 0.0f;
     held = false;
@@ -65,8 +63,6 @@ void Voice::prepare (double newSampleRate) noexcept
 void Voice::setPatch (const Patch& newPatch) noexcept
 {
     patch = newPatch;
-    vibrato.setRate (patch.vibratoRate);
-    vibrato.setWave (patch.vibratoWave);
     ringLevel = mixGain (patch.modLevel);
     noiseLevel = mixGain (patch.noiseLevel);
 
@@ -180,8 +176,6 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
     osc2.primeAmount (0.0f);
     lastDcw = startDcw;
 
-    vibrato.noteOn();
-
     pitchEnvProgress = 0.0;
     pitchEnvDuration = patch.pitchEnv > 0
                         ? EnvelopeGenerator::secondsForTime ((float) patch.pitchEnv, 0.004, 1.2)
@@ -211,14 +205,9 @@ void Voice::release() noexcept
     }
 }
 
-void Voice::renderInto (float& outMono) noexcept
+void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
 {
     const bool use8Stage = patch.use8StageEnvelopes;
-
-    // ---- Shared vibrato ---------------------------------------------------
-    float vibratoSemitones = 0.0f;
-    if (patch.vibrato > 0)
-        vibratoSemitones = vibrato.next (patch.vibratoDelay) * (float) patch.vibrato * (0.5f / 99.0f);
 
     // ---- Line 1: DCO pitch envelope ---------------------------------------
     float semitones1 = vibratoSemitones;

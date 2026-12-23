@@ -34,6 +34,9 @@ void SynthEngine::prepare (double newSampleRate) noexcept
     }
 
     chorus.prepare (sampleRate);
+    vibratoLfo.setSampleRate (sampleRate);
+    vibratoLfo.setPatch (patch.vibratoDelay, patch.vibratoRate,
+                         patch.vibrato, patch.vibratoWave);
     dcAvg = 0.0f;
 }
 
@@ -43,6 +46,7 @@ void SynthEngine::reset() noexcept
         v.prepare (sampleRate);
 
     chorus.reset();
+    vibratoLfo.reset();
     noteCounter = 0;
     lastTriggered = 0;
     smoothedMusic = 0.0f;
@@ -52,6 +56,8 @@ void SynthEngine::reset() noexcept
 void SynthEngine::setPatch (const Patch& newPatch) noexcept
 {
     patch = newPatch;
+    vibratoLfo.setPatch (patch.vibratoDelay, patch.vibratoRate,
+                         patch.vibrato, patch.vibratoWave);
 
     // Forward to active voices so held notes respond to parameter changes,
     // matching the hardware's continuous panel scanning.
@@ -139,6 +145,9 @@ void SynthEngine::noteOn (int midiNote, float velocity) noexcept
     v.start (midiNote, velocity, lastTriggered, glideFromHz, glideTimeSec);
     lastNoteFrequency = pitchmath::noteToHz (midiNote);
     status.lastNote = midiNote;
+
+    // Hardware restarts the shared vibrato LFO on every note-on.
+    vibratoLfo.noteOn();
 }
 
 void SynthEngine::noteOff (int midiNote) noexcept
@@ -162,12 +171,16 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
     int held = 0;
     float dcw = 0.0f;
 
+    // Shared hardware vibrato LFO (one per instrument in poly mode).
+    vibratoLfo.advance();
+    const float vibratoSemitones = patch.vibrato > 0 ? vibratoLfo.semitones() : 0.0f;
+
     for (auto& v : voices)
     {
         if (! v.isActive())
             continue;
 
-        v.renderInto (mono);
+        v.renderInto (mono, vibratoSemitones);
         ++active;
         held += v.isHeld() ? 1 : 0;
 

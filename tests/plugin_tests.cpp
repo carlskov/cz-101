@@ -805,51 +805,63 @@ TEST_CASE (dcw_amount_shapes_the_timbre_monotonically)
 
 TEST_CASE (vibrato_rate_delay_and_depth_follow_the_audited_mapping)
 {
-    // Rate curve: exponential between 0.9 Hz and 15 Hz over 0-99.
-    CHECK_NEAR (cz101::Lfo::rateHz (0), 0.9, 1.0e-9);
-    CHECK_NEAR (cz101::Lfo::rateHz (99), 15.0, 1.0e-9);
-
-    double last = 0.0;
+    // Hardware mapping (firmware vibrato_value_to_exponential_word_2ced):
+    // the 0-99 UI values compand into internal words; larger UI = faster
+    // rate, longer delay, deeper vibrato.
+    double lastRate = 0.0;
 
     for (int r = 0; r <= 99; r += 5)
     {
-        const double hz = cz101::Lfo::rateHz (r);
-        CHECK (hz > last);   // larger value = faster cycle (as on the instrument)
-        last = hz;
+        const double word = (double) cz101::Lfo::rateWordForUI (r);
+        CHECK (word > lastRate);
+        lastRate = word;
     }
 
-    // Delay curve: parabolic, 0 s at delay 0 and 4 s at delay 99.
-    CHECK_NEAR (cz101::Lfo::delaySeconds (0), 0.0, 1.0e-9);
-    CHECK_NEAR (cz101::Lfo::delaySeconds (99), 4.0, 1.0e-9);
+    CHECK (cz101::Lfo::delayWordForUI (0) == 0);
+    CHECK (cz101::Lfo::delayWordForUI (99) > cz101::Lfo::delayWordForUI (50));
+    CHECK (cz101::Lfo::depthWordForUI (0) == 1);   // expWord(1): output always 0
+    CHECK (cz101::Lfo::depthWordForUI (99) == 768);
 
-    // The LFO itself peaks at +/- 1, so depth 99 (x 0.5/99 in Voice) gives a
-    // peak pitch deviation of half a semitone.
+    // Depth scaling: output word = ((C * depthWord) >> 8) << 2, in internal
+    // pitch units of 256/semitone. Depth UI 12 -> word 13; triangle peak
+    // C = 255 -> output = (255*13>>8)<<2 = 48 -> 48/256 = 0.1875 semitones.
     cz101::Lfo lfo;
     lfo.setSampleRate (48000.0);
-    lfo.reset();
+    lfo.setPatch (0, 55, 12, cz101::Lfo::Triangle);
+    lfo.noteOn();
 
     double peak = 0.0;
 
     for (int i = 0; i < 96000; ++i)
-        peak = std::max ((double) std::abs (lfo.next (0)), peak);
+    {
+        lfo.advance();
+        peak = std::max ((double) std::abs (lfo.semitones()), peak);
+    }
 
-    CHECK (peak > 0.95);
-    CHECK_NEAR (peak * 99.0 * (0.5 / 99.0), 0.5, 0.05);
+    CHECK_NEAR (peak, 48.0 / 256.0, 0.01);
 
-    // Delay behaviour: silent through the whole 4 s delay window with delay
-    // 99, then running at full depth once the fade-in has completed.
-    lfo.reset();
+    // Delay behaviour: silent while the delay counter runs down (one count
+    // per 122.08 Hz LFO step), then running at full depth.
+    lfo.setPatch (99, 55, 12, cz101::Lfo::Triangle);   // delay word 639
+    lfo.noteOn();
+
     bool stayedSilent = true;
 
-    for (int i = 0; i < 144000; ++i)   // 3 s: still inside the 4 s window
-        if (std::abs (lfo.next (99)) > 0.01f) { stayedSilent = false; break; }
+    for (int i = 0; i < 48000 * 4; ++i)   // 4 s < 639/122.08 = 5.2 s
+    {
+        lfo.advance();
+        if (std::abs (lfo.semitones()) > 0.0001f) { stayedSilent = false; break; }
+    }
 
     CHECK (stayedSilent);
 
     bool reachedFullDepth = false;
 
-    for (int i = 0; i < 144000; ++i)   // 3 s more: fade-in done by 6 s
-        if (std::abs (lfo.next (99)) > 0.9f) { reachedFullDepth = true; break; }
+    for (int i = 0; i < 48000 * 4; ++i)   // 4 s more: past the 5.2 s delay
+    {
+        lfo.advance();
+        if (std::abs (lfo.semitones()) > 0.1f) { reachedFullDepth = true; break; }
+    }
 
     CHECK (reachedFullDepth);
 }

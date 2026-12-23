@@ -336,29 +336,70 @@ TEST_CASE (envelope_times_are_monotonic)
 
 TEST_CASE (lfo_vibrato_delay_and_rate)
 {
-    CHECK (cz101::Lfo::rateHz (0) < 1.0);
-    CHECK (cz101::Lfo::rateHz (99) > 10.0);
-    CHECK_NEAR (cz101::Lfo::delaySeconds (0), 0.0, 1.0e-9);
-    CHECK (cz101::Lfo::delaySeconds (99) > 3.0);
+    // Hardware word encoding (firmware vibrato_value_to_exponential_word_2ced),
+    // verified against the stored words of all 16 factory presets.
+    CHECK (cz101::Lfo::expWord (0x00) == 0);
+    CHECK (cz101::Lfo::expWord (0x0F) == 15);
+    CHECK (cz101::Lfo::expWord (0x22) == 37);    // Fantastic Piano delay byte
+    CHECK (cz101::Lfo::expWord (0x38) == 99);    // Fantastic Piano rate byte + 1
+    CHECK (cz101::Lfo::delayWordForUI (0x22) == 37);
+    CHECK (cz101::Lfo::rateWordForUI (0x37) == 3168);   // 99 << 5
+    CHECK (cz101::Lfo::depthWordForUI (0x0C) == 13);
+    CHECK (cz101::Lfo::depthWordForUI (99) == 768);     // hardware special case
 
+    // Delay: output stays 0 while the delay counter runs down (one count
+    // per LFO step at 122.08 Hz), then the LFO starts.
     cz101::Lfo lfo;
     lfo.setSampleRate (sr);
-    lfo.setRate (50);
+    lfo.setPatch (/*delay*/ 34, /*rate*/ 55, /*depth*/ 12, cz101::Lfo::Triangle);
     lfo.noteOn();
 
     float early = 0.0f;
 
-    for (int i = 0; i < (int) (0.5 * sr); ++i)
-        early = std::max (early, std::abs (lfo.next (60)));
+    for (int i = 0; i < (int) (0.2 * sr); ++i)
+    {
+        lfo.advance();
+        early = std::max (early, std::abs (lfo.semitones()));
+    }
 
-    CHECK_NEAR (early, 0.0, 1.0e-6);   // still inside the delay
+    CHECK_NEAR (early, 0.0, 1.0e-6);   // 34-step delay = 0.28 s at 122.08 Hz
 
     float later = 0.0f;
 
-    for (int i = 0; i < (int) (4.0 * sr); ++i)
-        later = std::max (later, std::abs (lfo.next (60)));
+    for (int i = 0; i < (int) (2.0 * sr); ++i)
+    {
+        lfo.advance();
+        later = std::max (later, std::abs (lfo.semitones()));
+    }
 
-    CHECK (later > 0.5f);              // fully faded in
+    CHECK (later > 0.05f);             // vibrato running after the delay
+}
+
+TEST_CASE (lfo_hardware_cycle_is_exact_integer_steps)
+{
+    // Half-cycle clamping makes each half take ceil(0x8000/rate) steps, so
+    // the cycle is an exact integer number of LFO steps. Rate word 3168
+    // (Fantastic Piano): ceil(32768/3168) = 11 steps per half, 22 per cycle.
+    cz101::Lfo lfo;
+    lfo.setSampleRate (122.08);   // one advance() per LFO step
+    lfo.setPatch (0, 55, 12, cz101::Lfo::Triangle);   // rate UI 55 -> word 3168
+    lfo.noteOn();
+
+    // Count steps between phase wraps (phase returns to 0).
+    int steps = 0;
+    bool wrapped = false;
+
+    for (int i = 0; i < 1000 && ! wrapped; ++i)
+    {
+        const uint32_t before = lfo.phaseWord();
+        lfo.advance();
+        ++steps;
+        if (lfo.phaseWord() == 0 && before != 0)
+            wrapped = true;
+    }
+
+    CHECK (wrapped);
+    CHECK (steps == 22);
 }
 
 // ---- Engine ----------------------------------------------------------------
@@ -573,7 +614,7 @@ TEST_CASE (sysex_parser_decodes_factory_preset)
     CHECK (cz101::SysexParser::parse (syxData.data(), syxData.size(), preset));
     CHECK (preset.lineSelect == 3);
     CHECK (preset.octave == 0);
-    CHECK (preset.vibratoWave == 1);  // triangle
+    CHECK (preset.vibratoWave == 0);  // triangle (Lfo::Triangle)
 }
 
 TEST_CASE (sysex_parser_rejects_invalid_data)

@@ -1,4 +1,5 @@
 #include "Chorus.h"
+#include "Lfo.h"
 #include "Voice.h"
 
 #include <array>
@@ -67,6 +68,7 @@ private:
     std::array<Voice, numVoices> voices;
     Patch patch;
     Chorus chorus;
+    Lfo vibratoLfo;     // shared hardware vibrato LFO (all voices, poly mode)
     double sampleRate = 48000.0;
     float masterLevel = 0.5f;
     float smoothedMaster = 0.5f;

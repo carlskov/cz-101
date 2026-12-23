@@ -1,5 +1,7 @@
 #include "SysexWriter.h"
 
+#include "dsp/Lfo.h"
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -171,12 +173,27 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
     // data[3] = 0 (OCT=0, NOTE=0)
 
     // ---- Vibrato ----
+    // Each parameter is a 3-byte group: UI value byte (0-99) followed by the
+    // little-endian internal word the firmware derives from it
+    // (vibrato_value_to_exponential_word_2ced; see Lfo::expWord).
     data[4] = vibratoWaveToByte (patch.vibratoWave);
-    // Simplified: write value directly to first byte of each 3-byte group.
-    // The parser reads these back correctly.
-    data[5] = (uint8_t) std::clamp (patch.vibratoDelay, 0, 99);
-    data[8] = (uint8_t) std::clamp (patch.vibratoRate, 0, 99);
-    data[11] = (uint8_t) std::clamp (patch.vibrato, 0, 99);
+
+    const int delayUI = std::clamp (patch.vibratoDelay, 0, 99);
+    const int rateUI = std::clamp (patch.vibratoRate, 0, 99);
+    const int depthUI = std::clamp (patch.vibrato, 0, 99);
+    const int delayWord = Lfo::delayWordForUI (delayUI);
+    const int rateWord = Lfo::rateWordForUI (rateUI);
+    const int depthWord = Lfo::depthWordForUI (depthUI);
+
+    data[5] = (uint8_t) delayUI;
+    data[6] = (uint8_t) (delayWord & 0xFF);
+    data[7] = (uint8_t) (delayWord >> 8);
+    data[8] = (uint8_t) rateUI;
+    data[9] = (uint8_t) (rateWord & 0xFF);
+    data[10] = (uint8_t) (rateWord >> 8);
+    data[11] = (uint8_t) depthUI;
+    data[12] = (uint8_t) (depthWord & 0xFF);
+    data[13] = (uint8_t) (depthWord >> 8);
 
     // ---- Line 1 ----
     {
