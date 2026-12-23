@@ -25,6 +25,7 @@ void WaveformDisplay::timerCallback()
 
     // Re-render when any DCW-affecting parameter changes
     if (patch.line1.wave != lastWave
+        || patch.line2.wave != lastWave2
         || patch.dcwValue != lastDcw
         || patch.dcwAttack != lastDcwAttack
         || patch.dcwDecay != lastDcwDecay
@@ -34,9 +35,11 @@ void WaveformDisplay::timerCallback()
         || patch.dcwKeyFollow != lastDcwKeyFollow
         || patch.line1.window != lastWindow
         || (int) patch.useUpd933 != lastMode
-        || patch.line1.level != lastLevel)
+        || patch.line1.level != lastLevel
+        || patch.line2.level != lastLevel2)
     {
         lastWave = patch.line1.wave;
+        lastWave2 = patch.line2.wave;
         lastDcw = patch.dcwValue;
         lastDcwAttack = patch.dcwAttack;
         lastDcwDecay = patch.dcwDecay;
@@ -47,6 +50,7 @@ void WaveformDisplay::timerCallback()
         lastWindow = patch.line1.window;
         lastMode = (int) patch.useUpd933;
         lastLevel = patch.line1.level;
+        lastLevel2 = patch.line2.level;
         renderWaveform();
         renderEnvelope();
         repaint();
@@ -57,28 +61,34 @@ void WaveformDisplay::renderEnvelope()
 {
     const Patch patch = Parameters::readPatch (proc.parameters());
 
-    // Render the DCW envelope contour: how the phase distortion amount
-    // evolves from dcwValue through the envelope to dcwEnd.
+    // Render the DCW envelope contour matching the DSP exactly.
+    // Uses the same timing constants and easing curves as EnvelopeGenerator.
     //
-    // X axis: time (normalized 0-1 across attack+decay+sustain+release)
-    // Y axis: DCW amount (0-99)
+    // X axis: time (attack + decay + sustain hold + release)
+    // Y axis: DCW amount (0-99), mapped from envelope value via:
+    //   amount = dcwValue + (dcwEnd - dcwValue) * envValue
     //
-    // We compute the envelope shape using the same timing model as the
-    // EnvelopeGenerator, then map DCW amount = dcwValue + (dcwEnd - dcwValue) * env.
+    // The DCW envelope releases toward dcwEnd (releaseTarget=1.0), not back
+    // to dcwValue — matching Voice::prepare() which sets dcw.setReleaseTarget(1.0f).
 
     const float startDcw = (float) patch.dcwValue;
     const float endDcw = (float) patch.dcwEnd;
 
-    // Get envelope timing (same model as Voice::renderInto)
-    const double attackSec = EnvelopeGenerator::secondsForTime ((float) patch.dcwAttack, 0.004, 1.2);
-    const double decaySec = EnvelopeGenerator::secondsForTime ((float) patch.dcwDecay, 0.004, 1.2);
-    const double releaseSec = EnvelopeGenerator::secondsForTime ((float) patch.dcwRelease, 0.004, 1.2);
+    // Timing: same per-stage min/max as EnvelopeGenerator (now public constants).
+    const double attackSec  = EnvelopeGenerator::secondsForTime ((float) patch.dcwAttack,
+                                                                  EnvelopeGenerator::attackMin,
+                                                                  EnvelopeGenerator::attackMax);
+    const double decaySec   = EnvelopeGenerator::secondsForTime ((float) patch.dcwDecay,
+                                                                  EnvelopeGenerator::decayMin,
+                                                                  EnvelopeGenerator::decayMax);
+    const double releaseSec = EnvelopeGenerator::secondsForTime ((float) patch.dcwRelease,
+                                                                  EnvelopeGenerator::releaseMin,
+                                                                  EnvelopeGenerator::releaseMax);
     const float sustainLevel = (float) patch.dcwSustain / 99.0f;
+    constexpr float releaseTarget = 1.0f;  // DCW releases toward dcwEnd
 
-    // Total time for normalization (attack + decay + sustain hold + release)
-    const double sustainHoldSec = 0.5;  // fixed sustain display time
+    const double sustainHoldSec = 0.5;
     double totalSec = attackSec + decaySec + sustainHoldSec + releaseSec;
-
     if (totalSec <= 0.0)
         totalSec = 1.0;
 
@@ -89,32 +99,36 @@ void WaveformDisplay::renderEnvelope()
 
         if (t < attackSec)
         {
-            // Attack: 0 -> 1.0
-            envValue = attackSec > 0.0 ? (float) (t / attackSec) : 1.0f;
+            // Attack: two-stage smoothStep (matches EnvelopeGenerator with
+            // attackPeakFraction=1.0). First half rises 0→1, second half flat.
+            const float p = attackSec > 0.0 ? (float) (t / attackSec) : 1.0f;
+            envValue = p < 0.5f ? EnvelopeGenerator::smoothStep (p * 2.0f) : 1.0f;
         }
         else if (t < attackSec + decaySec)
         {
-            // Decay: 1.0 -> sustainLevel
-            const double dt = decaySec > 0.0 ? (t - attackSec) / decaySec : 1.0;
-            envValue = 1.0f + ((float) dt) * (sustainLevel - 1.0f);
+            // Decay: easeOut from 1.0 to sustainLevel (matches DSP).
+            const float p = decaySec > 0.0 ? (float) ((t - attackSec) / decaySec) : 1.0f;
+            envValue = 1.0f + (sustainLevel - 1.0f) * EnvelopeGenerator::easeOut (p);
         }
         else if (t < attackSec + decaySec + sustainHoldSec)
         {
-            // Sustain: hold at sustainLevel
+            // Sustain: hold at sustainLevel.
             envValue = sustainLevel;
         }
         else
         {
-            // Release: sustainLevel -> 0
-            const double rt = releaseSec > 0.0 ? (t - attackSec - decaySec - sustainHoldSec) / releaseSec : 1.0;
-            envValue = sustainLevel * (1.0f - (float) rt);
+            // Release: curved tail from sustainLevel toward releaseTarget (1.0).
+            // Matches DSP: current = from + (target - from) * pow(p, 0.6).
+            const float p = releaseSec > 0.0
+                ? (float) ((t - attackSec - decaySec - sustainHoldSec) / releaseSec)
+                : 1.0f;
+            envValue = sustainLevel + (releaseTarget - sustainLevel) * std::pow (p, 0.6f);
         }
 
         envValue = std::clamp (envValue, 0.0f, 1.0f);
 
-        // Map envelope value to DCW amount: startDcw + (endDcw - startDcw) * env
         const float dcwAmount = startDcw + (endDcw - startDcw) * envValue;
-        envelopePoints[(size_t) i] = dcwAmount / 99.0f;  // normalize to 0-1
+        envelopePoints[(size_t) i] = dcwAmount / 99.0f;
     }
 }
 
@@ -123,20 +137,38 @@ void WaveformDisplay::renderWaveform()
     const Patch patch = Parameters::readPatch (proc.parameters());
     constexpr double sr = 48000.0;
     const double freq = sr / (double) numPoints;
-    const float dcw = (float) patch.dcwValue;
-    const float level = (float) patch.line1.level / 99.0f;
+
+    // Render at the sustain-level DCW amount so that tweaking dcwSustain,
+    // dcwEnd, or dcwValue all visibly change the waveform. This is the
+    // steady-state timbre you hear while holding a note.
+    const float startDcw = (float) patch.dcwValue;
+    const float endDcw = (float) patch.dcwEnd;
+    const float sustainEnv = (float) patch.dcwSustain / 99.0f;
+    const float dcw = startDcw + (endDcw - startDcw) * sustainEnv;
 
     if (patch.useUpd933)
     {
-        Upd933Oscillator osc;
-        osc.setSampleRate (sr);
-        osc.reset (0.0);
-        const int wave = std::clamp (patch.line1.wave, 0, 7);
-        const int window = std::clamp (patch.line1.window, 0, 7);
+        // Mix both lines, matching Voice::renderInto()'s uPD933 path.
+        Upd933Oscillator osc1, osc2;
+        osc1.setSampleRate (sr);
+        osc2.setSampleRate (sr);
+        osc1.reset (0.0);
+        osc2.reset (0.0);
+
+        const int wave1 = std::clamp (patch.line1.wave, 0, 7);
+        const int wave2 = std::clamp (patch.line2.wave, 0, 7);
+        const int win1 = std::clamp (patch.line1.window, 0, 7);
+        const int win2 = std::clamp (patch.line2.window, 0, 7);
+        const float vol1 = std::clamp ((float) patch.line1.level / 99.0f, 0.0f, 1.0f);
+        const float vol2 = std::clamp ((float) patch.line2.level / 99.0f, 0.0f, 1.0f);
         const float dcwNorm = std::clamp (dcw / 99.0f, 0.0f, 1.0f);
 
         for (int i = 0; i < numPoints; ++i)
-            points[(size_t) i] = osc.process (freq, wave, wave, window, dcwNorm, level);
+        {
+            const float l1 = osc1.process (freq, wave1, wave1, win1, dcwNorm, vol1);
+            const float l2 = osc2.process (freq, wave2, wave2, win2, dcwNorm, vol2);
+            points[(size_t) i] = l1 + l2;
+        }
     }
     else
     {
@@ -146,6 +178,7 @@ void WaveformDisplay::renderWaveform()
         osc.reset (0.0);
         const auto wave = static_cast<PhaseDistortionOscillator::Wave> (
             std::clamp (patch.line1.wave, 0, 2));
+        const float level = (float) patch.line1.level / 99.0f;
 
         for (int i = 0; i < numPoints; ++i)
             points[(size_t) i] = osc.process (freq, dcw, wave, level, sr);
@@ -251,20 +284,25 @@ void WaveformDisplay::paint (juce::Graphics& g)
     g.setColour (colours::lcdText.withMultipliedAlpha (0.85f));
     g.setFont (printedFont (8.0f, true));
 
+    // Show the sustain-level DCW that the waveform is rendered at.
+    const float sustainDcw = (float) patch.dcwValue
+        + ((float) patch.dcwEnd - (float) patch.dcwValue) * ((float) patch.dcwSustain / 99.0f);
+
     juce::String label;
     if (patch.useUpd933)
     {
         label = juce::String ("uPD933 ")
               + Upd933Oscillator::waveName (patch.line1.wave)
               + " DCW " + juce::String (patch.dcwValue)
-              + "->" + juce::String (patch.dcwEnd);
+              + "->" + juce::String (patch.dcwEnd)
+              + " sus:" + juce::String ((int) std::lround (sustainDcw));
     }
     else
     {
         const char* mathNames[] = { "SAW", "SQR", "PUL" };
         label = juce::String ("MATH ")
               + mathNames[std::clamp (patch.line1.wave, 0, 2)]
-              + " DCW " + juce::String (patch.dcwValue);
+              + " DCW " + juce::String ((int) std::lround (sustainDcw));
     }
 
     g.drawText (label, labelArea, juce::Justification::centredLeft, false);

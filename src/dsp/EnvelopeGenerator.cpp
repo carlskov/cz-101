@@ -2,10 +2,17 @@
 
 namespace cz101
 {
-float EnvelopeGenerator::process (float attackTime, float decayTime, float sustain) noexcept
+float EnvelopeGenerator::process (float attackTime, float decayTime, float sustain, float releaseTime) noexcept
 {
     const double attackSeconds = secondsForTime (attackTime, attackMin, attackMax) * rateScale;
     const double decaySeconds = secondsForTime (decayTime, decayMin, decayMax) * rateScale;
+
+    // Live release time: recompute duration when the parameter changes mid-release.
+    if (releaseTime >= 0.0f && stage == Stage::Release && releaseTime != lastReleaseTime)
+    {
+        releaseDuration = secondsForTime (releaseTime, releaseMin, releaseMax) * rateScale;
+        lastReleaseTime = releaseTime;
+    }
 
     switch (stage)
     {
@@ -70,7 +77,7 @@ float EnvelopeGenerator::process (float attackTime, float decayTime, float susta
         case Stage::Release:
             if (releaseDuration <= 8.0 / sampleRate)
             {
-                current = 0.0f;
+                current = releaseTarget;
                 stage = Stage::Idle;
                 break;
             }
@@ -78,13 +85,15 @@ float EnvelopeGenerator::process (float attackTime, float decayTime, float susta
             progress += 1.0 / (releaseDuration * sampleRate);
             {
                 const float p = (float) std::min (progress, 1.0);
-                // Exponential-ish tail: most of the level goes early, the last
-                // few percent lingers the way the hardware does.
-                current = releaseFrom * (1.0f - std::pow (p, 0.6f));
+                // Curved tail from releaseFrom toward releaseTarget. For DCA
+                // (target 0) this is the classic exponential-ish fade. For DCW
+                // (target 1.0) the timbre continues toward dcwEnd instead of
+                // snapping back to the initial value.
+                current = releaseFrom + (releaseTarget - releaseFrom) * std::pow (p, 0.6f);
 
                 if (p >= 1.0f)
                 {
-                    current = 0.0f;
+                    current = releaseTarget;
                     stage = Stage::Idle;
                 }
             }

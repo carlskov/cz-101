@@ -30,6 +30,16 @@ public:
     void setSampleRate (double sr) noexcept { sampleRate = sr; }
     void setKeyScaling (double scale) noexcept { rateScale = std::clamp (scale, 0.25, 8.0); }
 
+    /** Where the release stage settles. Default 0.0 (DCA: fade to silence).
+        Set to 1.0 for DCW so the timbre envelope releases toward dcwEnd
+        instead of snapping back to the initial dcwValue. */
+    void setReleaseTarget (float target) noexcept { releaseTarget = std::clamp (target, 0.0f, 1.0f); }
+
+    // Timing ranges (exposed so visualizations match the DSP exactly).
+    static constexpr double attackMin = 0.0008, attackMax = 4.0;
+    static constexpr double decayMin = 0.004, decayMax = 12.0;
+    static constexpr double releaseMin = 0.008, releaseMax = 12.0;
+
     void start (bool fromCurrentLevel = false) noexcept
     {
         startLevel = fromCurrentLevel ? current : 0.0f;
@@ -45,6 +55,7 @@ public:
 
         releaseFrom = current;
         releaseDuration = secondsForTime (releaseTime, releaseMin, releaseMax) * rateScale;
+        lastReleaseTime = releaseTime;
         progress = 0.0;
         stage = Stage::Release;
     }
@@ -66,10 +77,12 @@ public:
     Stage getStage() const noexcept { return stage; }
     float getValue() const noexcept { return current; }
 
-    /** Advances one sample. attack/decay are 0..99 times, sustain a 0..99 level. */
-    float process (float attackTime, float decayTime, float sustain) noexcept;
+    /** Advances one sample. attack/decay are 0..99 times, sustain a 0..99 level.
+        If releaseTime >= 0 and the stage is Release, the release duration is
+        recomputed live so tweaking the release knob affects a held release. */
+    float process (float attackTime, float decayTime, float sustain, float releaseTime = -1.0f) noexcept;
 
-private:
+    // Easing curves (exposed so visualizations match the DSP exactly).
     static float easeOut (float p) noexcept
     {
         const float q = 1.0f - p;
@@ -82,10 +95,7 @@ private:
         return p * p * (3.0f - 2.0f * p);
     }
 
-    static constexpr double attackMin = 0.0008, attackMax = 4.0;
-    static constexpr double decayMin = 0.004, decayMax = 12.0;
-    static constexpr double releaseMin = 0.008, releaseMax = 12.0;
-
+private:
     double sampleRate = 48000.0;
     double rateScale = 1.0;
     double releaseDuration = 0.5;
@@ -96,7 +106,9 @@ private:
     float decayTarget = 0.85f;
     float decayFrom = 0.85f;
     float releaseFrom = 0.0f;
+    float releaseTarget = 0.0f;
     float attackPeakFraction = 0.85f;
+    float lastReleaseTime = -1.0f;
 
     Stage stage = Stage::Idle;
 };

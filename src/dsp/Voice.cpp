@@ -37,6 +37,9 @@ void Voice::prepare (double newSampleRate) noexcept
 
     dca.setSampleRate (sampleRate);
     dcw.setSampleRate (sampleRate);
+    // DCW envelope releases toward dcwEnd (target 1.0) instead of snapping
+    // back to dcwValue (target 0.0). The timbre keeps evolving on release.
+    dcw.setReleaseTarget (1.0f);
     vibrato.setSampleRate (sampleRate);
 
     dca.reset();
@@ -126,11 +129,11 @@ void Voice::renderInto (float& outMono) noexcept
     }
 
     // ---- DCW envelope drives the phase distortion -------------------------
-    const float dcwEnv = dcw.process ((float) patch.dcwAttack, (float) patch.dcwDecay, (float) patch.dcwSustain);
+    const float dcwEnv = dcw.process ((float) patch.dcwAttack, (float) patch.dcwDecay,
+                                       (float) patch.dcwSustain, (float) patch.dcwRelease);
+    // Both ends of the envelope use the same key-follow curve.
     const float startDcw = pitchmath::dcwForNote (patch.dcwValue, patch.dcwKeyFollow, note);
-    const float endDcw = std::clamp ((float) patch.dcwEnd
-                                        - (float) (note - 60) * ((float) patch.dcwKeyFollow / 9.0f),
-                                     0.0f, 99.0f);
+    const float endDcw   = pitchmath::dcwForNote (patch.dcwEnd,   patch.dcwKeyFollow, note);
     const float amount = startDcw + (endDcw - startDcw) * dcwEnv;
     lastDcw = amount;
 
@@ -185,7 +188,8 @@ void Voice::renderInto (float& outMono) noexcept
         out += 0.3f * noiseLevel * noise.next();
 
     // ---- DCA -------------------------------------------------------------
-    const float dcaEnv = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay, (float) patch.dcaSustain);
+    const float dcaEnv = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay,
+                                       (float) patch.dcaSustain, (float) patch.dcaRelease);
     smoothedGain += 0.005f * (dcaEnv - smoothedGain);
 
     outMono += out * smoothedGain * gain;

@@ -11,8 +11,12 @@ namespace cz101
 /** Shows the DCW envelope shape (left) and the resulting waveform (right).
 
     Left half:  DCW envelope contour over time — attack/decay/sustain/release
-                shape showing how the phase distortion amount evolves.
-    Right half: One cycle of the waveform at the current DCW amount.
+                shape showing how the phase distortion amount evolves from
+                dcwValue toward dcwEnd. Matches the DSP's timing constants
+                and easing curves exactly. Release curves toward dcwEnd.
+    Right half: One cycle of the mixed waveform (line1 + line2) at the
+                sustain-level DCW amount, so tweaking dcwValue, dcwEnd, or
+                dcwSustain visibly changes the displayed waveform.
 
     Updates in real-time as the user tweaks any DCW-related parameter:
     dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwEnd,
@@ -37,6 +41,7 @@ private:
 
     // Cache key: re-render only when relevant parameters change
     int lastWave = -1;
+    int lastWave2 = -1;
     int lastDcw = -1;
     int lastDcwAttack = -1;
     int lastDcwDecay = -1;
@@ -47,6 +52,7 @@ private:
     int lastWindow = -1;
     int lastMode = -1;
     int lastLevel = -1;
+    int lastLevel2 = -1;
 
     static constexpr int numPoints = 256;
     static constexpr int numEnvPoints = 128;
