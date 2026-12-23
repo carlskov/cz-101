@@ -110,7 +110,7 @@ TEST_CASE (oscillator_amount_is_continuous)
     CHECK (maxJump < 0.1);
 }
 
-// ---- uPD933 hardware-accurate oscillator -----------------------------------
+// ---- uPD933 chip-accurate oscillator ----------------------------------------
 
 namespace
 {
@@ -250,12 +250,12 @@ TEST_CASE (upd933_wave_names_are_correct)
     CHECK (std::string (cz101::Upd933Oscillator::waveName (7)) == "RES3");
 }
 
-TEST_CASE (engine_hardware_mode_produces_sound)
+TEST_CASE (engine_upd933_mode_produces_sound)
 {
     cz101::SynthEngine engine;
     engine.prepare (sr);
     cz101::Patch p;
-    p.hardwareMode = true;
+    p.useUpd933 = true;
     p.line1.wave = 0;       // SAW
     p.line1.level = 99;
     p.line1.window = 0;

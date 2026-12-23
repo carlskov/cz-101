@@ -45,8 +45,8 @@ public:
 private:
     PhaseDistortionOscillator osc1;
     PhaseDistortionOscillator osc2;
-    Upd933Oscillator hwOsc1;
-    Upd933Oscillator hwOsc2;
+    Upd933Oscillator upd933Osc1;
+    Upd933Oscillator upd933Osc2;
 
     EnvelopeGenerator dca;
     EnvelopeGenerator dcw;

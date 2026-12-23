@@ -12,25 +12,25 @@ namespace cz101
     waveforms: saw, square, pulse, double sine and their "sine"/resonant
     variants. Time and level parameters use the 0-99 printed range.
 
-    When hardwareMode is true, the uPD933-accurate oscillator is used: all 8
+    When useUpd933 is true, the uPD933-accurate oscillator is used: all 8
     waveforms (0-7) and 8 window functions (0-7) are available, matching the
-    real chip's piecewise-linear phase warping. When false, the vintage
-    mathematical approximation (3 waveforms, phi^(1+4c^2)) is used.
+    real chip's piecewise-linear phase warping. When false, the mathematical
+    approximation (3 waveforms, phi^(1+4c^2)) is used.
 */
 struct Patch
 {
     struct Line
     {
-        int wave = 0;    // vintage: 0-2 (saw/sqr/pls); hardware: 0-7 (all CZ waves)
+        int wave = 0;    // mathematical: 0-2 (saw/sqr/pls); uPD933: 0-7 (all CZ waves)
         int level = 99;  // 0..99 wave level
         int dcw = 0;     // 0..99 phase distortion
-        int window = 0;  // 0..7 window function (hardware mode only)
+        int window = 0;  // 0..7 window function (uPD933 mode only)
     };
 
     Line line1 { 0, 99, 0, 0 };
     Line line2 { 1, 99, 0, 0 };
     bool resonance = false;
-    bool hardwareMode = false;  // true = uPD933-accurate, false = vintage approximation
+    bool useUpd933 = false;  // true = uPD933 chip model, false = mathematical approximation
 
     // DCA (volume) envelope. Rate values are CZ slope angles: 99 = fastest.
     int dcaAttack = 99, dcaDecay = 69, dcaSustain = 60, dcaRelease = 59;

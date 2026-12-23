@@ -52,10 +52,10 @@ way the hardware's phase distortion does. DCW key follow, DCA key follow and
 DCA velocity are modelled, the envelope attack is a two-stage (peak then a
 short drop), releases are curved and long, and vibrato is a delayed-fade LFO.
 
-## Hardware-accurate mode (uPD933)
+## uPD933 mode (chip-accurate)
 
 The default oscillator uses the mathematical `phi^(1+4c²)` approximation
-described above. Setting `Patch::hardwareMode = true` switches to a
+described above. Setting `Patch::useUpd933 = true` switches to a
 cycle-accurate model of the NEC uPD933 phase-distortion chip, ported from
 MAME's behavioural model (`docs/reference/upd933_ref.cpp`, by Devin Acker).
 
@@ -74,8 +74,8 @@ has its own warping algorithm, and 8 window functions (none, ramp, triangle,
 half-ramps, inverted triangles) shape the result further. The hardware also
 limits maximum DCW at higher notes (`dcw_limit`) to prevent aliasing.
 
-| Feature | Vintage mode | Hardware mode |
-|---------|-------------|---------------|
+| Feature | Mathematical mode | uPD933 mode |
+|---------|------------------|-------------|
 | Waveforms | 3 (SAW/SQR/PLS) | 8 (all CZ waves) |
 | Windows | none | 8 window functions |
 | Distortion | `phi^(1+4c²)` | piecewise-linear pivot |
