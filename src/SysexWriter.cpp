@@ -54,14 +54,14 @@ int SysexWriter::encodeRate (char kind, int rate)
 
     switch (kind)
     {
-        case 'a':   // DCA: decode is ceil(b * 99/119), so encode is floor(r * 119/99)
-            return r == 0 ? 0 : std::min (127, (int) std::floor (r * 119.0 / 99.0));
+        case 'a':   // DCA: byte = 119 * rate / 99 (rate=0→0, rate=99→119)
+            return r == 0 ? 0 : std::min (119, r * 119 / 99);
 
-        case 'w':   // DCW: decode is ceil(max(0,b-8) * 99/119)
-            return r == 0 ? 8 : std::min (127, (int) std::floor (r * 119.0 / 99.0) + 8);
+        case 'w':   // DCW: byte = 119 * rate / 99 + 8 (rate=0→8, rate=99→127)
+            return std::min (127, r * 119 / 99 + 8);
 
-        default:    // DCO: decode is ceil(b * 99/127)
-            return r == 0 ? 0 : std::min (127, (int) std::floor (r * 127.0 / 99.0));
+        default:    // DCO: byte = 127 * rate / 99 (rate=0→0, rate=99→127)
+            return r == 0 ? 0 : std::min (127, r * 127 / 99);
     }
 }
 
@@ -71,13 +71,11 @@ int SysexWriter::encodeLevel (char kind, int level)
 
     switch (kind)
     {
-        case 'a':   // DCA: decode is b==0?0:max(0,b-28)
-            return l == 0 ? 0 : std::min (127, l + 28);
+        case 'a':   // DCA: byte = 127 * level / 99 (level=0→0, level=99→127)
+        case 'w':   // DCW: same formula as DCA
+            return l == 0 ? 0 : std::min (127, l * 127 / 99);
 
-        case 'w':   // DCW: decode is ceil(b * 99/127)
-            return l == 0 ? 0 : std::min (127, (int) std::floor (l * 127.0 / 99.0));
-
-        default:    // DCO: decode is b<=63?b:b-4
+        default:    // DCO: level 0-63 → byte 0-63, level 64-99 → byte 68-103
             return l <= 63 ? l : std::min (127, l + 4);
     }
 }
@@ -162,18 +160,25 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
     data[0] = (uint8_t) (ls | (octv << 2));
 
     // ---- Detune ----
-    // Plugin detune is 0-99 (50=center). Hardware uses OCT+NOTE+FINE.
-    // Map plugin detune to hardware fine value (simplified).
+    // Plugin detune is 0-99 (50=center), mapping to +/-100 cents.
+    // Hardware FINE is 0-60 (0-100 cents) with non-linear byte encoding:
+    //   FINE 0-15  -> byte 0x00-0x0F
+    //   FINE 16-30 -> byte 0x11-0x1F
+    //   FINE 31-45 -> byte 0x21-0x2F
+    //   FINE 46-60 -> byte 0x31-0x3F
     const int detune = std::clamp (patch.detune, 0, 99);
-    if (detune < 50)
+    const int cents = (detune - 50) * 100 / 49;  // -100..+100 cents
+
+    if (cents != 0)
     {
-        data[1] = 0x01;  // negative polarity
-        data[2] = (uint8_t) (((50 - detune) * 60 / 50) << 2);
-    }
-    else if (detune > 50)
-    {
-        data[1] = 0x00;  // positive polarity
-        data[2] = (uint8_t) (((detune - 50) * 60 / 50) << 2);
+        const int fine = std::min (60, std::abs (cents) * 60 / 100);
+        data[1] = (uint8_t) (cents < 0 ? 0x01 : 0x00);  // polarity
+
+        // Encode FINE using the hardware's non-linear scheme.
+        if (fine <= 15)       data[2] = (uint8_t) fine;
+        else if (fine <= 30)  data[2] = (uint8_t) (0x10 | (fine - 15));
+        else if (fine <= 45)  data[2] = (uint8_t) (0x20 | (fine - 30));
+        else                  data[2] = (uint8_t) (0x30 | (fine - 45));
     }
     // data[3] = 0 (OCT=0, NOTE=0)
 

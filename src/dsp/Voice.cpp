@@ -211,8 +211,10 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcoEnv8.enabled)
     {
-        const float dcoLevel = dco8.process() * 99.0f;
-        semitones1 += (dcoLevel - 60.0f) * 2.0f;
+        // DCO envelope level 0.0-1.0 maps to 0..+12 semitones pitch deviation.
+        // Hardware: level 0 = base pitch, higher levels = upward pitch sweep.
+        const float dcoLevel = dco8.process();
+        semitones1 += dcoLevel * 12.0f;
     }
     else if (pitchEnvDuration > 0.0 && pitchEnvProgress < 1.0)
     {
@@ -227,8 +229,8 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcoEnv8Line2.enabled)
     {
-        const float dcoLevel = dco8Line2.process() * 99.0f;
-        semitones2 += (dcoLevel - 60.0f) * 2.0f;
+        const float dcoLevel = dco8Line2.process();
+        semitones2 += dcoLevel * 12.0f;
     }
     else
     {
@@ -309,8 +311,20 @@ void Voice::renderInto (float& outMono) noexcept
     else
         dcaEnv2 = dcaEnv1;  // ADSR fallback: share line 1's DCA
 
-    smoothedGain += 0.005f * (dcaEnv1 - smoothedGain);
-    smoothedGainLine2 += 0.005f * (dcaEnv2 - smoothedGainLine2);
+    if (use8Stage && patch.dcaEnv8.enabled)
+    {
+        // 8-stage envelope is already sample-smooth (linear interpolation
+        // per sample). Apply directly without additional smoothing — the
+        // hardware DCA has no extra lowpass on the envelope path.
+        smoothedGain = dcaEnv1;
+        smoothedGainLine2 = dcaEnv2;
+    }
+    else
+    {
+        // ADSR path: smooth to prevent zipper noise from parameter changes.
+        smoothedGain += 0.005f * (dcaEnv1 - smoothedGain);
+        smoothedGainLine2 += 0.005f * (dcaEnv2 - smoothedGainLine2);
+    }
 
     // ---- Oscillators --------------------------------------------------------
     float l1 = 0.0f, l2 = 0.0f;

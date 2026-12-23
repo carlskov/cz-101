@@ -66,9 +66,19 @@ int SysexParser::decodeRate (char kind, int byte)
 
     switch (kind)
     {
-        case 'a': return static_cast<int> (std::ceil (b * 99.0 / 119.0));       // DCA
-        case 'w': return static_cast<int> (std::ceil (std::max (0, b - 8) * 99.0 / 119.0));  // DCW
-        default:  return static_cast<int> (std::ceil (b * 99.0 / 127.0));       // DCO
+        case 'a':  // DCA: r = 99*byte/119 + 1 (byte=0→0, byte=0x7F→99)
+            if (b == 0) return 0;
+            if (b == 0x7F) return 99;
+            return std::min (99, (99 * b / 119) + 1);
+
+        case 'w':  // DCW: r = 99*(byte-8)/119 + 1 (byte<=8→0, byte>=127→99)
+            if (b <= 8) return 0;
+            return std::min (99, (99 * (b - 8) / 119) + 1);
+
+        default:   // DCO: r = 99*byte/127 + 1 (byte=0→0, byte=0x7F→99)
+            if (b == 0) return 0;
+            if (b == 0x7F) return 99;
+            return std::min (99, (99 * b / 127) + 1);
     }
 }
 
@@ -78,9 +88,14 @@ int SysexParser::decodeLevel (char kind, int byte)
 
     switch (kind)
     {
-        case 'a': return b == 0 ? 0 : std::max (0, b - 28);                     // DCA
-        case 'w': return static_cast<int> (std::ceil (b * 99.0 / 127.0));       // DCW
-        default:  return b <= 63 ? b : b - 4;                                   // DCO
+        case 'a':  // DCA: level = 99*byte/127 + 1 (byte=0→0, byte=0x7F→99)
+        case 'w':  // DCW: same formula as DCA
+            if (b == 0) return 0;
+            if (b == 0x7F) return 99;
+            return std::min (99, (99 * b / 127) + 1);
+
+        default:   // DCO: level 0-63 → byte 0x00-0x3F, level 64-99 → byte 0x44-0x67
+            return b <= 63 ? b : b - 4;
     }
 }
 
@@ -150,8 +165,11 @@ bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
     out.octave = (data[0] >> 2) & 3;
 
     // Detune
+    // FINE uses a non-linear encoding: byte high nibble selects range
+    // (0: 0-15, 1: 16-30, 2: 31-45, 3: 46-60), low nibble is offset.
+    // Formula: FINE = (byte >> 4) * 15 + (byte & 0x0F)
     out.detunePolarity = data[1] & 1;
-    out.detuneFine = data[2] >> 2;
+    out.detuneFine = (data[2] >> 4) * 15 + (data[2] & 0x0F);
     out.detuneOctave = std::min (3, data[3] / 12);
     out.detuneNote = std::min (11, data[3] % 12);
 
@@ -306,12 +324,13 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         copyEnv8 (ld.dcw, out.dcwEnv8Line2);
         copyEnv8 (ld.dco, out.dcoEnv8Line2);
 
-        // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob
+        // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob.
+        // Map +/-100 cents to the full 0-99 plugin range (50 = center).
         const int totalSemitones = preset.detuneOctave * 12 + preset.detuneNote;
         const double fineSemis = preset.detuneFine / 60.0;
         const double totalSemis = totalSemitones + fineSemis;
         const double cents = totalSemis * 100.0 * (preset.detunePolarity ? -1.0 : 1.0);
-        out.detune = std::clamp (static_cast<int> (50.0 + cents / 2400.0 * 49.0), 0, 99);
+        out.detune = std::clamp (static_cast<int> (50.0 + cents * 49.0 / 100.0), 0, 99);
     }
 
     // Vibrato (shared)
