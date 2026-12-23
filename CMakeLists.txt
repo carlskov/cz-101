@@ -37,7 +37,8 @@ add_library(cz101_shared STATIC
     src/ui/LookAndFeel.cpp
     src/ui/Controls.cpp
     src/ui/LegendButton.cpp
-    src/ui/ScopeComponent.cpp)
+    src/ui/ScopeComponent.cpp
+    src/ui/WaveformDisplay.cpp)
 target_include_directories(cz101_shared PUBLIC src)
 target_link_libraries(cz101_shared PUBLIC
     cz101_dsp

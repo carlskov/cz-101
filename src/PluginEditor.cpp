@@ -69,6 +69,9 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     scope = std::make_unique<ScopeComponent> (proc);
     addAndMakeVisible (*scope);
 
+    waveformDisplay = std::make_unique<WaveformDisplay> (proc);
+    addAndMakeVisible (*waveformDisplay);
+
     addAndMakeVisible (panelTone);
     addAndMakeVisible (panelEnvelope);
     addAndMakeVisible (panelMod);
@@ -177,10 +180,16 @@ void CZ101Editor::resized()
     initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
     panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
 
-    const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, header.getWidth() - 8));
+    // Right side of header: waveform display + scope, split the available space
+    const int rightWidth = header.getWidth();
+    const int waveW = juce::jmin (280, juce::jmax (0, rightWidth / 2 - 4));
+    const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, rightWidth - waveW - 8));
 
     if (scopeW >= 100)
         scope->setBounds (header.removeFromRight (scopeW).withSizeKeepingCentre (scopeW, 40));
+
+    if (waveW >= 100)
+        waveformDisplay->setBounds (header.removeFromRight (waveW).withSizeKeepingCentre (waveW, 40));
 
     // Body: three equal section panels above a keyboard row.
     auto body = bounds.reduced (12, 0);

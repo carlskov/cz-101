@@ -5,6 +5,7 @@
 #include "ui/LegendButton.h"
 #include "ui/LookAndFeel.h"
 #include "ui/ScopeComponent.h"
+#include "ui/WaveformDisplay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -33,6 +34,7 @@ private:
 
     std::unique_ptr<ProgramSelector> programSelector;
     std::unique_ptr<ScopeComponent> scope;
+    std::unique_ptr<WaveformDisplay> waveformDisplay;
 
     SectionPanel panelTone { "1   TONE  /  DCW  /  DCA" };
     std::array<std::unique_ptr<ParameterStrip>, 13> toneStrips;
