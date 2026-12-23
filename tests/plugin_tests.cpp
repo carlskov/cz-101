@@ -146,7 +146,7 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
     { cz101::pid::line2Level,   0,  99, 99, "ext" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
-    { cz101::pid::oscMode,      0,   1,  0, "ext: selects mathematical approximation vs uPD933 chip model" },
+    { cz101::pid::oscMode,      0,   1,  1, "ext: selects mathematical approximation vs uPD933 chip model (default: uPD933)" },
     { cz101::pid::dcaAttack,    0,  99, 99, "hw: DCA env RATE (99 = near vertical = fastest)" },
     { cz101::pid::dcaDecay,     0,  99, 69, "hw" },
     { cz101::pid::dcaSustain,   0,  99, 60, "hw: env LEVEL 0-99" },

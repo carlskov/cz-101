@@ -30,7 +30,7 @@ struct Patch
     Line line1 { 0, 99, 0, 0 };
     Line line2 { 1, 99, 0, 0 };
     bool resonance = false;
-    bool useUpd933 = false;  // true = uPD933 chip model, false = mathematical approximation
+    bool useUpd933 = true;   // true = uPD933 chip model (default), false = mathematical approximation
 
     // DCA (volume) envelope. Rate values are CZ slope angles: 99 = fastest.
     int dcaAttack = 99, dcaDecay = 69, dcaSustain = 60, dcaRelease = 59;

@@ -22,7 +22,7 @@ constexpr ParamInfo paramInfo[] =
     { pid::line2Wave,     "Line 2 Wave",    0,   7,  1 },
     { pid::line2Level,    "Line 2 Level",   0,  99, 99 },
     { pid::resonance,     "Resonance",      0,   1,  0 },
-    { pid::oscMode,       "Osc Mode",       0,   1,  0 },
+    { pid::oscMode,       "Osc Mode",       0,   1,  1 },
     { pid::dcaAttack,     "DCA Attack",     0,  99, 99 },
     { pid::dcaDecay,      "DCA Decay",      0,  99, 69 },
     { pid::dcaSustain,    "DCA Sustain",    0,  99, 60 },
