@@ -230,6 +230,17 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     // Enable 8-stage hardware envelopes — this is the native CZ-101 format.
     out.use8StageEnvelopes = true;
 
+    // PFLAG: line select (bits 0-1) + octave range (bits 2-3)
+    // LS: 00=1, 01=2, 10=1+1', 11=1+2'
+    // OCTV: 00=0, 01=+1, 10=-1
+    out.lineSelect = preset.lineSelect;
+    switch (preset.octave)
+    {
+        case 1:  out.octaveRange = 1;  break;   // +1
+        case 2:  out.octaveRange = -1; break;   // -1
+        default: out.octaveRange = 0;  break;   // 0
+    }
+
     // Helper: copy parsed 8-step envelope data into Patch::Envelope8Data.
     const auto copyEnv8 = [] (const Envelope& src, Patch::Envelope8Data& dst)
     {
@@ -244,13 +255,8 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         dst.enabled = true;
     };
 
-    // Line select: we always use both lines, but adjust levels based on mode
-    // 0=line1 only, 1=line2 only, 2=1+1' (both same), 3=1+2' (both different)
-    const bool useLine1 = preset.lineSelect == 0 || preset.lineSelect >= 2;
-    const bool useLine2 = preset.lineSelect == 1 || preset.lineSelect >= 2;
-
-    // Line 1
-    if (useLine1)
+    // Line 1 — always load both lines' data. The Voice handles muting
+    // via the lineSelect parameter (hardware-faithful).
     {
         const auto& ld = preset.lines[0];
         out.line1.wave = std::clamp (ld.wave1, 0, 7);
@@ -287,13 +293,8 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         else if (ld.modulation == 3)  // noise
             out.noiseLevel = 99;
     }
-    else
-    {
-        out.line1.level = 0;
-    }
 
-    // Line 2
-    if (useLine2)
+    // Line 2 — always load. Voice handles muting via lineSelect.
     {
         const auto& ld = preset.lines[1];
         out.line2.wave = std::clamp (ld.wave1, 0, 7);
@@ -306,18 +307,11 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         copyEnv8 (ld.dco, out.dcoEnv8Line2);
 
         // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob
-        // Hardware: OCT(0-3)*12 + NOTE(0-11) semitones + FINE(0-60)/60 semitone
-        // Our detune: 0-99, 50=center, ~±100 cents range
         const int totalSemitones = preset.detuneOctave * 12 + preset.detuneNote;
         const double fineSemis = preset.detuneFine / 60.0;
         const double totalSemis = totalSemitones + fineSemis;
         const double cents = totalSemis * 100.0 * (preset.detunePolarity ? -1.0 : 1.0);
-        // Map ±1200 cents to 0-99 (50=center)
         out.detune = std::clamp (static_cast<int> (50.0 + cents / 2400.0 * 49.0), 0, 99);
-    }
-    else
-    {
-        out.line2.level = 0;
     }
 
     // Vibrato (shared)

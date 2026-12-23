@@ -47,6 +47,8 @@ constexpr ParamInfo paramInfo[] =
     { pid::modLevel,      "Mod",            0,  99,  0 },
     { pid::noiseLevel,    "Noise",          0,  99,  0 },
     { pid::detune,        "Detune",         0,  99, 50 },
+    { pid::octaveRange,   "Octave Range",   0,   2,  1 },
+    { pid::lineSelect,    "Line Select",    0,   3,  3 },
     { pid::chorus,        "Chorus",         0,  99, 40 },
     { pid::outputLevel,   "Output",         0, 100, 80 },
 };
@@ -60,7 +62,8 @@ bool isChoiceParameter (int id) noexcept
 {
     return id == pid::line1Wave || id == pid::line2Wave || id == pid::resonance
         || id == pid::oscMode || id == pid::vibratoWave || id == pid::pitchEnvDir
-        || id == pid::line1Window || id == pid::line2Window;
+        || id == pid::line1Window || id == pid::line2Window
+        || id == pid::octaveRange || id == pid::lineSelect;
 }
 
 juce::String choiceText (int id, int value)
@@ -87,6 +90,16 @@ juce::String choiceText (int id, int value)
             return shapes[juce::jlimit (0, 3, value)];
         }
         case pid::pitchEnvDir:   return value == 0 ? "DOWN" : "UP";
+        case pid::octaveRange:
+        {
+            static const char* names[] = { "-1", "0", "+1" };
+            return names[juce::jlimit (0, 2, value)];
+        }
+        case pid::lineSelect:
+        {
+            static const char* names[] = { "1", "2", "1+1'", "1+2'" };
+            return names[juce::jlimit (0, 3, value)];
+        }
         default:                 return {};
     }
 }
@@ -127,6 +140,8 @@ juce::String Parameters::paramId (int id)
         case pid::modLevel:      return "mod_level";
         case pid::noiseLevel:    return "noise_level";
         case pid::detune:        return "detune";
+        case pid::octaveRange:   return "octave_range";
+        case pid::lineSelect:    return "line_select";
         case pid::chorus:        return "chorus";
         case pid::outputLevel:   return "output";
         default:                 return {};
@@ -226,6 +241,8 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.modLevel      = getInt (state, pid::modLevel);
     p.noiseLevel    = getInt (state, pid::noiseLevel);
     p.detune        = getInt (state, pid::detune);
+    p.octaveRange   = getInt (state, pid::octaveRange) - 1;  // 0,1,2 -> -1,0,+1
+    p.lineSelect    = getInt (state, pid::lineSelect);
 
     // ---- 8-stage envelope data (stored as ValueTree child node) -------
     readEnvelope8 (state, p);
@@ -356,6 +373,8 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::modLevel, p.modLevel);
     set (pid::noiseLevel, p.noiseLevel);
     set (pid::detune, p.detune);
+    set (pid::octaveRange, p.octaveRange + 1);  // -1,0,+1 -> 0,1,2
+    set (pid::lineSelect, p.lineSelect);
 
     // Persist 8-stage envelope data in the ValueTree.
     writeEnvelope8 (state, p);

@@ -245,11 +245,16 @@ without adding APVTS parameters.
    `docs/PLAN_CONTROL_FIDELITY.md` addendum. 21/31 params match hardware,
    10 intentional extensions, 2 flagged deviations, 5 not modeled.)
 
-2. **~~AB verification~~ PARTIALLY DONE.** Core uPD933 math verified
-   against MAME reference (182,783 checks, 0 errors — see
-   `tests/upd933_mame_compare`). Remaining: full-output comparison
-   against MAME-emulated audio or YouTube recordings (links in
-   `docs/reference/README.md`).
+2. **~~AB verification~~ STRONG.** Three levels of verification done:
+   - **Math formulas**: 182,783 checks vs MAME reference, 0 errors
+     (`tests/upd933_mame_compare`)
+   - **Chip-level audio**: 21/21 waveform comparisons, correlation=1.0000
+     (`tests/mame_chip_compare` — programs actual MAME uPD933 model)
+   - **Full MAME emulation**: ROMs set up in `cz101/` (CPU + program ROMs,
+     CRCs verified). MAME 0.285 boots the CZ-101 driver. Note triggering
+     for audio capture requires manual interaction or complex scripting
+     (Lua API changes in 0.285, no MIDI tools installed). ROMs available
+     at `~/Downloads/mame0285-arm64/roms/cz101.zip` for future use.
 
 3. **End step editing UI.** Currently end step is read-only from ROM
    presets. Could add shift+click or a modifier to set end step.

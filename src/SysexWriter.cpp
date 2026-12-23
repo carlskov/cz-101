@@ -152,9 +152,14 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
 {
     std::array<uint8_t, 128> data {};
 
-    // ---- PFLAG: line select + octave ----
-    // Plugin always uses both lines (lineSelect=3 = 1+2'), octave=0.
-    data[0] = 0x03;
+    // ---- PFLAG: line select (bits 0-1) + octave (bits 2-3) ----
+    // LS: 00=1, 01=2, 10=1+1', 11=1+2'
+    // OCTV: 00=0, 01=+1, 10=-1
+    const int ls = std::clamp (patch.lineSelect, 0, 3);
+    int octv = 0;
+    if (patch.octaveRange == 1)       octv = 1;   // +1
+    else if (patch.octaveRange == -1)  octv = 2;   // -1
+    data[0] = (uint8_t) (ls | (octv << 2));
 
     // ---- Detune ----
     // Plugin detune is 0-99 (50=center). Hardware uses OCT+NOTE+FINE.

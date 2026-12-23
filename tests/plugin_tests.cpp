@@ -44,6 +44,8 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
         && a.detune == b.detune
+        && a.octaveRange == b.octaveRange
+        && a.lineSelect == b.lineSelect
         && a.use8StageEnvelopes == b.use8StageEnvelopes
         && env8Equal (a.dcaEnv8, b.dcaEnv8)
         && env8Equal (a.dcwEnv8, b.dcwEnv8)
@@ -67,6 +69,7 @@ Patch examplePatch()
     p.vibrato = 23;    p.vibratoDelay = 61; p.vibratoWave = 1;
     p.pitchEnv = 44;   p.pitchEnvDir = 1;
     p.modLevel = 37;   p.noiseLevel = 12;  p.detune = 63;
+    p.octaveRange = 1;  p.lineSelect = 2;
 
     // 8-stage envelope data
     p.use8StageEnvelopes = true;
@@ -244,6 +247,8 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::modLevel,     0,  99,  0, "ext: hw RING MODULATION is on/off per line" },
     { cz101::pid::noiseLevel,   0,  99,  0, "ext: hw NOISE is on/off per line" },
     { cz101::pid::detune,       0,  99, 50, "simplified: hw detune is +/- OCT 0-3 + NOTE 0-11 + FINE 0-60" },
+    { cz101::pid::octaveRange,  0,   2,  1, "hw: OCTAVE RANGE = -1/0/+1 (stored 0/1/2, displayed -1/0/+1)" },
+    { cz101::pid::lineSelect,   0,   3,  3, "hw: LINE SELECT = 1/2/1+1'/1+2'" },
     { cz101::pid::chorus,       0,  99, 40, "ext: no chorus on the CZ-101" },
     { cz101::pid::outputLevel,  0, 100, 80, "ext: hw volume is a physical knob, not patch data" },
 };
@@ -473,7 +478,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 30);   // 15 tone + 6 envelope + 9 mod
+    CHECK (strips.size() == 32);   // 15 tone + 6 envelope + 11 mod
 
     int stripsFullyChecked = 0;
 
@@ -524,7 +529,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 30);
+    CHECK (stripsFullyChecked == 32);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)

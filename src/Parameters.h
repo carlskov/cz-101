@@ -28,6 +28,8 @@ enum
     dcaKeyFollow, dcaVelocity,
     vibrato, vibratoRate, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir,
     modLevel, noiseLevel, detune,
+    octaveRange,          // -1/0/+1: octave transpose
+    lineSelect,           // 0=1, 1=2, 2=1+1', 3=1+2'
     chorus, outputLevel,
 
     numParams

@@ -254,8 +254,17 @@ void Voice::renderInto (float& outMono) noexcept
 
     lastDcw = amount1;
 
-    const double freq1 = frequency * std::pow (2.0, (double) semitones1 / 12.0);
-    const double freq2 = frequency * std::pow (2.0, (double) semitones2 / 12.0) * (double) line2Ratio;
+    // Octave range: -1, 0, +1 octave transpose (hardware OCTAVE RANGE).
+    const double octaveMul = std::pow (2.0, (double) patch.octaveRange);
+
+    const double freq1 = frequency * octaveMul * std::pow (2.0, (double) semitones1 / 12.0);
+    const double freq2 = frequency * octaveMul * std::pow (2.0, (double) semitones2 / 12.0) * (double) line2Ratio;
+
+    // Line select: 0=line1 only, 1=line2 only, 2=1+1', 3=1+2'.
+    // 1+1' means both lines play the same waveform (line 2 detuned).
+    // 1+2' means lines play different waveforms (current default).
+    const bool muteLine1 = (patch.lineSelect == 1);
+    const bool muteLine2 = (patch.lineSelect == 0);
 
     // ---- Line 1: DCA envelope ----------------------------------------------
     float dcaEnv1 = 0.0f;
@@ -287,12 +296,13 @@ void Voice::renderInto (float& outMono) noexcept
         const float vol1 = upd933Volume (patch.line1.level);
         const float vol2 = upd933Volume (patch.line2.level);
         const int w1 = std::clamp (patch.line1.wave, 0, 7);
-        const int w2 = std::clamp (patch.line2.wave, 0, 7);
+        // 1+1' mode: line 2 uses line 1's waveform (detuned copy)
+        const int w2 = patch.lineSelect == 2 ? w1 : std::clamp (patch.line2.wave, 0, 7);
         const int win1 = std::clamp (patch.line1.window, 0, 7);
-        const int win2 = std::clamp (patch.line2.window, 0, 7);
+        const int win2 = patch.lineSelect == 2 ? win1 : std::clamp (patch.line2.window, 0, 7);
 
-        l1 = upd933Osc1.process (freq1, w1, w1, win1, dcwNorm1, vol1);
-        l2 = upd933Osc2.process (freq2, w2, w2, win2, dcwNorm2, vol2);
+        l1 = muteLine1 ? 0.0f : upd933Osc1.process (freq1, w1, w1, win1, dcwNorm1, vol1);
+        l2 = muteLine2 ? 0.0f : upd933Osc2.process (freq2, w2, w2, win2, dcwNorm2, vol2);
     }
     else
     {
@@ -301,9 +311,9 @@ void Voice::renderInto (float& outMono) noexcept
         const float gain1 = lineGain (patch.line1.level);
         const float gain2 = lineGain (patch.line2.level);
 
-        l1 = osc1.process (freq1, amount1, wave1, gain1, sampleRate);
+        l1 = muteLine1 ? 0.0f : osc1.process (freq1, amount1, wave1, gain1, sampleRate);
         osc2.setAmount (amount2);
-        l2 = osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
+        l2 = muteLine2 ? 0.0f : osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
 
         const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
         l1 *= resonanceScale * PhaseDistortionOscillator::waveGain (wave1);

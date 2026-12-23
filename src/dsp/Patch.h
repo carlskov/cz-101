@@ -56,6 +56,10 @@ struct Patch
     int noiseLevel = 0;     // 0 = off, else noise level
     int detune = 50;        // 0..99, 50 = in tune
 
+    // Hardware performance/patch controls
+    int octaveRange = 0;    // -1, 0, +1: octave transpose (hw OCTAVE RANGE)
+    int lineSelect = 3;     // 0=line1, 1=line2, 2=1+1', 3=1+2' (hw LINE SELECT)
+
     // ---- 8-stage hardware envelopes ---------------------------------------
     // The real CZ-101 uses 8-step Rate/Level envelopes, not ADSR. When
     // use8StageEnvelopes is true, these take priority over the ADSR fields
