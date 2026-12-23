@@ -214,8 +214,10 @@ constexpr ControlSpecEntry controlSpec[] =
 {
     { cz101::pid::line1Wave,    0,   7,  0, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-2" },
     { cz101::pid::line1Level,   0,  99, 99, "ext: hw sets line level via its 8-step DCA env" },
+    { cz101::pid::line1Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
     { cz101::pid::line2Level,   0,  99, 99, "ext" },
+    { cz101::pid::line2Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
     { cz101::pid::oscMode,      0,   1,  1, "ext: selects mathematical approximation vs uPD933 chip model (default: uPD933)" },
     { cz101::pid::dcaAttack,    0,  99, 99, "hw: DCA env RATE (99 = near vertical = fastest)" },
@@ -469,7 +471,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 28);   // 13 tone + 6 envelope + 9 mod
+    CHECK (strips.size() == 30);   // 15 tone + 6 envelope + 9 mod
 
     int stripsFullyChecked = 0;
 
@@ -520,7 +522,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 28);
+    CHECK (stripsFullyChecked == 30);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)

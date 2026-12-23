@@ -50,6 +50,7 @@ private:
     int lastDcwEnd = -1;
     int lastDcwKeyFollow = -1;
     int lastWindow = -1;
+    int lastWindow2 = -1;
     int lastMode = -1;
     int lastLevel = -1;
     int lastLevel2 = -1;

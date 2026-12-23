@@ -47,6 +47,7 @@ void WaveformDisplay::timerCallback()
         || patch.dcwEnd != lastDcwEnd
         || patch.dcwKeyFollow != lastDcwKeyFollow
         || patch.line1.window != lastWindow
+        || patch.line2.window != lastWindow2
         || (int) patch.useUpd933 != lastMode
         || patch.line1.level != lastLevel
         || patch.line2.level != lastLevel2
@@ -63,6 +64,7 @@ void WaveformDisplay::timerCallback()
         lastDcwEnd = patch.dcwEnd;
         lastDcwKeyFollow = patch.dcwKeyFollow;
         lastWindow = patch.line1.window;
+        lastWindow2 = patch.line2.window;
         lastMode = (int) patch.useUpd933;
         lastLevel = patch.line1.level;
         lastLevel2 = patch.line2.level;
