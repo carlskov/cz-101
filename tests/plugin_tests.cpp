@@ -3,6 +3,8 @@
 #include "Parameters.h"
 #include "PluginProcessor.h"
 #include "PresetManager.h"
+#include "SysexParser.h"
+#include "SysexWriter.h"
 #include "dsp/Voice.h"
 #include "ui/Controls.h"
 #include "ui/LegendButton.h"
@@ -929,4 +931,141 @@ TEST_CASE (adsr_tweak_auto_disables_corresponding_8stage_envelope)
     auto patchReloaded = cz101::Parameters::readPatch (apvts (proc));
     CHECK (patchReloaded.dcaEnv8.enabled);
     CHECK (patchReloaded.dcwEnv8.enabled);
+}
+
+TEST_CASE (sysex_writer_round_trip)
+{
+    // Build a patch with distinctive values across all parameters.
+    Patch original;
+    original.line1.wave = 3;       // DBL
+    original.line1.level = 85;
+    original.line1.window = 2;
+    original.line2.wave = 5;       // RES1
+    original.line2.level = 70;
+    original.line2.window = 4;
+    original.resonance = true;
+    original.useUpd933 = true;
+    original.dcaAttack = 42;
+    original.dcaDecay = 67;
+    original.dcaSustain = 55;
+    original.dcaRelease = 33;
+    original.dcaKeyFollow = 5;
+    original.dcaVelocity = 2;
+    original.dcwValue = 88;
+    original.dcwAttack = 21;
+    original.dcwDecay = 43;
+    original.dcwSustain = 65;
+    original.dcwRelease = 87;
+    original.dcwKeyFollow = 7;
+    original.dcwEnd = 12;
+    original.vibrato = 34;
+    original.vibratoRate = 56;
+    original.vibratoDelay = 78;
+    original.vibratoWave = 2;
+    original.pitchEnv = 90;
+    original.pitchEnvDir = 1;
+    original.modLevel = 45;
+    original.noiseLevel = 0;
+    original.detune = 62;
+
+    // 8-stage envelope data (line 1)
+    original.use8StageEnvelopes = true;
+    original.dcaEnv8.enabled = true;
+    original.dcaEnv8.endStep = 5;
+    original.dcaEnv8.sustainStep = 2;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcaEnv8.steps[i].rate  = 10 + i * 11;
+        original.dcaEnv8.steps[i].level = 90 - i * 10;
+    }
+    original.dcwEnv8.enabled = true;
+    original.dcwEnv8.endStep = 4;
+    original.dcwEnv8.sustainStep = 1;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcwEnv8.steps[i].rate  = 80 - i * 9;
+        original.dcwEnv8.steps[i].level = 20 + i * 8;
+    }
+    original.dcoEnv8.enabled = true;
+    original.dcoEnv8.endStep = 3;
+    original.dcoEnv8.sustainStep = -1;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcoEnv8.steps[i].rate  = 50 + i * 5;
+        original.dcoEnv8.steps[i].level = 60 + i * 3;
+    }
+
+    // Line 2 envelopes
+    original.dcaEnv8Line2.enabled = true;
+    original.dcaEnv8Line2.endStep = 6;
+    original.dcaEnv8Line2.sustainStep = 3;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcaEnv8Line2.steps[i].rate  = 20 + i * 9;
+        original.dcaEnv8Line2.steps[i].level = 80 - i * 8;
+    }
+    original.dcwEnv8Line2.enabled = true;
+    original.dcwEnv8Line2.endStep = 5;
+    original.dcwEnv8Line2.sustainStep = 2;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcwEnv8Line2.steps[i].rate  = 70 - i * 7;
+        original.dcwEnv8Line2.steps[i].level = 30 + i * 9;
+    }
+    original.dcoEnv8Line2.enabled = true;
+    original.dcoEnv8Line2.endStep = 2;
+    original.dcoEnv8Line2.sustainStep = -1;
+    for (int i = 0; i < 8; ++i)
+    {
+        original.dcoEnv8Line2.steps[i].rate  = 40 + i * 6;
+        original.dcoEnv8Line2.steps[i].level = 55 + i * 4;
+    }
+
+    // Encode to sysex.
+    const auto sysex = cz101::SysexWriter::patchToSysex (original);
+    CHECK (sysex.size() == 264);
+    CHECK (sysex[0] == 0xF0);
+    CHECK (sysex[263] == 0xF7);
+
+    // Decode back to a patch.
+    Patch decoded;
+    const bool parsed = cz101::SysexParser::parseToPatch (sysex.data(), sysex.size(), decoded);
+    CHECK (parsed);
+
+    // Verify key parameters survived the round-trip.
+    CHECK (decoded.line1.wave == original.line1.wave);
+    CHECK (decoded.line2.wave == original.line2.wave);
+    CHECK (decoded.useUpd933 == original.useUpd933);
+    CHECK (decoded.use8StageEnvelopes == original.use8StageEnvelopes);
+
+    // Verify 8-stage envelope data survived.
+    CHECK (decoded.dcaEnv8.enabled == original.dcaEnv8.enabled);
+    CHECK (decoded.dcaEnv8.endStep == original.dcaEnv8.endStep);
+    CHECK (decoded.dcaEnv8.sustainStep == original.dcaEnv8.sustainStep);
+
+    for (int i = 0; i <= original.dcaEnv8.endStep; ++i)
+    {
+        CHECK (decoded.dcaEnv8.steps[i].rate == original.dcaEnv8.steps[i].rate);
+        CHECK (decoded.dcaEnv8.steps[i].level == original.dcaEnv8.steps[i].level);
+    }
+
+    CHECK (decoded.dcwEnv8.enabled == original.dcwEnv8.enabled);
+    CHECK (decoded.dcwEnv8.endStep == original.dcwEnv8.endStep);
+    CHECK (decoded.dcwEnv8.sustainStep == original.dcwEnv8.sustainStep);
+
+    for (int i = 0; i <= original.dcwEnv8.endStep; ++i)
+    {
+        CHECK (decoded.dcwEnv8.steps[i].rate == original.dcwEnv8.steps[i].rate);
+        CHECK (decoded.dcwEnv8.steps[i].level == original.dcwEnv8.steps[i].level);
+    }
+
+    // Line 2 envelopes.
+    CHECK (decoded.dcaEnv8Line2.enabled == original.dcaEnv8Line2.enabled);
+    CHECK (decoded.dcaEnv8Line2.endStep == original.dcaEnv8Line2.endStep);
+    CHECK (decoded.dcwEnv8Line2.enabled == original.dcwEnv8Line2.enabled);
+    CHECK (decoded.dcwEnv8Line2.endStep == original.dcwEnv8Line2.endStep);
+
+    // Key follow survived.
+    CHECK (decoded.dcaKeyFollow == original.dcaKeyFollow);
+    CHECK (decoded.dcwKeyFollow == original.dcwKeyFollow);
 }

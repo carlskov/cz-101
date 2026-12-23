@@ -33,6 +33,7 @@ add_library(cz101_shared STATIC
     src/Parameters.cpp
     src/PresetManager.cpp
     src/SysexParser.cpp
+    src/SysexWriter.cpp
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/ui/LookAndFeel.cpp

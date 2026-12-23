@@ -2,6 +2,7 @@
 
 #include "PresetManager.h"
 #include "SysexParser.h"
+#include "SysexWriter.h"
 
 
 
@@ -129,6 +130,7 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     initButton.setTooltip ("First factory program");
     panicButton.setTooltip ("All notes off");
     loadButton.setTooltip ("Load .syx patch file");
+    saveButton.setTooltip ("Save patch as .syx file");
     initButton.onClick = [this] { proc.presets().loadProgram (0); };
     panicButton.onClick = [this] { proc.keyboard().allNotesOff (0); };
     loadButton.onClick = [this]
@@ -153,9 +155,35 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
             }
         }
     };
+    saveButton.onClick = [this]
+    {
+        juce::FileChooser chooser ("Save CZ-101 Patch",
+                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                       .getChildFile ("cz101-patch.syx"),
+                                   "*.syx");
+        if (chooser.browseForFileToSave (true))
+        {
+            auto file = chooser.getResult();
+            if (! file.hasFileExtension ("syx"))
+                file = file.withFileExtension ("syx");
+
+            const Patch patch = Parameters::readPatch (proc.parameters());
+            if (SysexWriter::saveFile (file.getFullPathName().toStdString(), patch))
+            {
+                saveButton.setButtonText ("OK");
+                juce::Timer::callAfterDelay (1000, [this] { saveButton.setButtonText ("SAVE"); });
+            }
+            else
+            {
+                saveButton.setButtonText ("ERR");
+                juce::Timer::callAfterDelay (1500, [this] { saveButton.setButtonText ("SAVE"); });
+            }
+        }
+    };
     addAndMakeVisible (initButton);
     addAndMakeVisible (panicButton);
     addAndMakeVisible (loadButton);
+    addAndMakeVisible (saveButton);
 
     setResizable (true, true);
     setResizeLimits (960, 600, 1700, 1000);
@@ -214,6 +242,7 @@ void CZ101Editor::resized()
     initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
     panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
     loadButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
+    saveButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
 
     // Right side of header: scope only (waveform displays moved to panels)
     const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, header.getWidth() - 8));
