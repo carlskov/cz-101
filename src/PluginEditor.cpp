@@ -73,10 +73,11 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     addAndMakeVisible (panelEnvelope);
     addAndMakeVisible (panelMod);
 
-    const std::array<int, 12> toneIds { pid::line1Wave, pid::line1Level, pid::line2Wave,
-                                        pid::line2Level, pid::resonance, pid::dcwValue,
-                                        pid::dcwAttack, pid::dcwDecay, pid::dcwSustain,
-                                        pid::dcwRelease, pid::dcwEnd, pid::dcwKeyFollow };
+    const std::array<int, 13> toneIds { pid::line1Wave, pid::line1Level, pid::line2Wave,
+                                        pid::line2Level, pid::resonance, pid::oscMode,
+                                        pid::dcwValue, pid::dcwAttack, pid::dcwDecay,
+                                        pid::dcwSustain, pid::dcwRelease, pid::dcwEnd,
+                                        pid::dcwKeyFollow };
 
     for (size_t i = 0; i < toneStrips.size(); ++i)
     {

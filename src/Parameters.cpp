@@ -17,11 +17,12 @@ struct ParamInfo
 // the waveform switches use their own choice lists (see switchText()).
 constexpr ParamInfo paramInfo[] =
 {
-    { pid::line1Wave,     "Line 1 Wave",    0,   2,  0 },
+    { pid::line1Wave,     "Line 1 Wave",    0,   7,  0 },
     { pid::line1Level,    "Line 1 Level",   0,  99, 99 },
-    { pid::line2Wave,     "Line 2 Wave",    0,   1,  1 },
+    { pid::line2Wave,     "Line 2 Wave",    0,   7,  1 },
     { pid::line2Level,    "Line 2 Level",   0,  99, 99 },
     { pid::resonance,     "Resonance",      0,   1,  0 },
+    { pid::oscMode,       "Osc Mode",       0,   1,  0 },
     { pid::dcaAttack,     "DCA Attack",     0,  99, 99 },
     { pid::dcaDecay,      "DCA Decay",      0,  99, 69 },
     { pid::dcaSustain,    "DCA Sustain",    0,  99, 60 },
@@ -56,7 +57,7 @@ const ParamInfo& info (int id)
 bool isChoiceParameter (int id) noexcept
 {
     return id == pid::line1Wave || id == pid::line2Wave || id == pid::resonance
-        || id == pid::vibratoWave || id == pid::pitchEnvDir;
+        || id == pid::oscMode || id == pid::vibratoWave || id == pid::pitchEnvDir;
 }
 
 juce::String choiceText (int id, int value)
@@ -64,12 +65,13 @@ juce::String choiceText (int id, int value)
     switch (id)
     {
         case pid::line1Wave:
+        case pid::line2Wave:
         {
-            static const char* names[] = { "SAW", "SQR", "PUL" };
-            return names[juce::jlimit (0, 2, value)];
+            static const char* names[] = { "SAW", "SQR", "PLS", "DBL", "S/P", "RES1", "RES2", "RES3" };
+            return names[juce::jlimit (0, 7, value)];
         }
-        case pid::line2Wave:     return value == 0 ? "SAW" : "SQR";
         case pid::resonance:     return value == 0 ? "OFF" : "ON";
+        case pid::oscMode:       return value == 0 ? "MATH" : "uPD933";
         case pid::vibratoWave:
         {
             static const char* shapes[] = { "TRI", "SQR", "SAWU", "SAWD" };
@@ -91,6 +93,7 @@ juce::String Parameters::paramId (int id)
         case pid::line2Wave:     return "line2_wave";
         case pid::line2Level:    return "line2_level";
         case pid::resonance:     return "resonance";
+        case pid::oscMode:       return "osc_mode";
         case pid::dcaAttack:     return "dca_attack";
         case pid::dcaDecay:      return "dca_decay";
         case pid::dcaSustain:    return "dca_sustain";
@@ -187,6 +190,7 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.line2.wave    = getInt (state, pid::line2Wave);
     p.line2.level   = getInt (state, pid::line2Level);
     p.resonance     = getInt (state, pid::resonance) != 0;
+    p.useUpd933     = getInt (state, pid::oscMode) != 0;
     p.dcaAttack     = getInt (state, pid::dcaAttack);
     p.dcaDecay      = getInt (state, pid::dcaDecay);
     p.dcaSustain    = getInt (state, pid::dcaSustain);
@@ -225,6 +229,7 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::line2Wave, p.line2.wave);
     set (pid::line2Level, p.line2.level);
     set (pid::resonance, p.resonance ? 1 : 0);
+    set (pid::oscMode, p.useUpd933 ? 1 : 0);
     set (pid::dcaAttack, p.dcaAttack);
     set (pid::dcaDecay, p.dcaDecay);
     set (pid::dcaSustain, p.dcaSustain);

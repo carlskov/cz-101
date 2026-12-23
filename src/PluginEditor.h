@@ -35,7 +35,7 @@ private:
     std::unique_ptr<ScopeComponent> scope;
 
     SectionPanel panelTone { "1   TONE  /  DCW  /  DCA" };
-    std::array<std::unique_ptr<ParameterStrip>, 12> toneStrips;
+    std::array<std::unique_ptr<ParameterStrip>, 13> toneStrips;
 
     SectionPanel panelEnvelope { "2   DCW  /  DCA  ENVELOPES" };
     std::array<std::unique_ptr<ParameterStrip>, 6> envelopeStrips;

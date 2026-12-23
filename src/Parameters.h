@@ -14,11 +14,12 @@ namespace pid
 enum
 {
     // The two oscillator lines (the eight waveforms are built from these)
-    line1Wave = 0,      // SAW, SQR, PUL
+    line1Wave = 0,      // 0-7: SAW, SQR, PLS, DBL, S/P, RES1, RES2, RES3
     line1Level,         // 0..99
-    line2Wave,          // SAW, SQR
+    line2Wave,          // 0-7: same 8 waveforms
     line2Level,         // 0..99
     resonance,          // OFF / ON
+    oscMode,            // MATH / uPD933
 
     dcaAttack, dcaDecay, dcaSustain, dcaRelease,
     dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwKeyFollow, dcwEnd,

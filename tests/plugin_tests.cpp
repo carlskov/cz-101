@@ -21,6 +21,7 @@ bool patchesEqual (const Patch& a, const Patch& b)
     return a.line1.wave == b.line1.wave && a.line1.level == b.line1.level
         && a.line2.wave == b.line2.wave && a.line2.level == b.line2.level
         && a.resonance == b.resonance
+        && a.useUpd933 == b.useUpd933
         && a.dcaAttack == b.dcaAttack && a.dcaDecay == b.dcaDecay
         && a.dcaSustain == b.dcaSustain && a.dcaRelease == b.dcaRelease
         && a.dcwValue == b.dcwValue && a.dcwAttack == b.dcwAttack
@@ -37,9 +38,10 @@ bool patchesEqual (const Patch& a, const Patch& b)
 Patch examplePatch()
 {
     Patch p;
-    p.line1 = { 2, 91, 0 };
-    p.line2 = { 0, 34, 0 };
+    p.line1 = { 2, 91, 0, 0 };
+    p.line2 = { 0, 34, 0, 0 };
     p.resonance = true;
+    p.useUpd933 = true;
     p.dcaAttack = 12;  p.dcaDecay = 44;   p.dcaSustain = 71;  p.dcaRelease = 17;
     p.dcwValue = 66;   p.dcwAttack = 9;   p.dcwDecay = 51;    p.dcwSustain = 13;
     p.dcwRelease = 88; p.dcwKeyFollow = 3; p.dcwEnd = 41;
@@ -94,14 +96,19 @@ TEST_CASE (choice_parameters_expose_the_instrument_labels)
 
     if (line1 != nullptr)
     {
-        CHECK (line1->choices.size() == 3);
+        CHECK (line1->choices.size() == 8);
         CHECK (line1->choices[0] == "SAW");
-        CHECK (line1->choices[2] == "PUL");
+        CHECK (line1->choices[2] == "PLS");
+        CHECK (line1->choices[3] == "DBL");
+        CHECK (line1->choices[7] == "RES3");
     }
 
     CHECK (cz101::Parameters::valueText (cz101::pid::line2Wave, 0) == "SAW");
     CHECK (cz101::Parameters::valueText (cz101::pid::line2Wave, 1) == "SQR");
+    CHECK (cz101::Parameters::valueText (cz101::pid::line2Wave, 7) == "RES3");
     CHECK (cz101::Parameters::valueText (cz101::pid::resonance, 1) == "ON");
+    CHECK (cz101::Parameters::valueText (cz101::pid::oscMode, 0) == "MATH");
+    CHECK (cz101::Parameters::valueText (cz101::pid::oscMode, 1) == "uPD933");
     CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 0) == "TRI");
     CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 1) == "SQR");
     CHECK (cz101::Parameters::valueText (cz101::pid::vibratoWave, 2) == "SAWU");
@@ -134,11 +141,12 @@ struct ControlSpecEntry
 
 constexpr ControlSpecEntry controlSpec[] =
 {
-    { cz101::pid::line1Wave,    0,   2,  0, "simplified: hw WAVE FORM has 8 firsts x window second" },
+    { cz101::pid::line1Wave,    0,   7,  0, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-2" },
     { cz101::pid::line1Level,   0,  99, 99, "ext: hw sets line level via its 8-step DCA env" },
-    { cz101::pid::line2Wave,    0,   1,  1, "simplified: hw has the same 8 waveforms as line 1" },
+    { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
     { cz101::pid::line2Level,   0,  99, 99, "ext" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
+    { cz101::pid::oscMode,      0,   1,  0, "ext: selects mathematical approximation vs uPD933 chip model" },
     { cz101::pid::dcaAttack,    0,  99, 99, "hw: DCA env RATE (99 = near vertical = fastest)" },
     { cz101::pid::dcaDecay,     0,  99, 69, "hw" },
     { cz101::pid::dcaSustain,   0,  99, 60, "hw: env LEVEL 0-99" },
@@ -390,7 +398,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 27);   // 12 tone + 6 envelope + 9 mod
+    CHECK (strips.size() == 28);   // 13 tone + 6 envelope + 9 mod
 
     int stripsFullyChecked = 0;
 
@@ -441,7 +449,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 27);
+    CHECK (stripsFullyChecked == 28);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
