@@ -105,6 +105,8 @@ private:
     float smoothedGainLine2 = 0.0f;
     float ringLevel = 0.0f;
     float noiseLevel = 0.0f;
+    float pmSemitones = 0.0f;   // pitch-modulation offset (chip pm_level)
+    int pmCounter = 0;          // 8-sample latch counter for pitch mod
     float line2Ratio = 1.0f;
     float lastDcw = 0.0f;
     bool held = false;

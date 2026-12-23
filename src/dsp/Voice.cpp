@@ -22,6 +22,14 @@ float upd933Volume (int level) noexcept
 {
     return std::clamp (level / 99.0f, 0.0f, 1.0f);
 }
+
+// Chip-exact modulation gains in our float domain. `out` units are
+// chip-sample/2048 (see the gain staging comment at the end of
+// renderInto): the chip's ring product a*b/4096 becomes a*b/2 here, and
+// the pitch mod adds m_last_sample (chip units) to the 512-units/semitone
+// pitch word, i.e. partner*2048/512 = partner*4 semitones.
+constexpr float kRingGain = 0.5f;
+constexpr float kPmGain = 4.0f;
 } // namespace
 
 void Voice::prepare (double newSampleRate) noexcept
@@ -347,6 +355,7 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
 
     // ---- Oscillators --------------------------------------------------------
     float l1 = 0.0f, l2 = 0.0f;
+    float out = 0.0f;
 
     if (patch.useUpd933)
     {
@@ -367,8 +376,73 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         const int win1 = std::clamp (patch.line1.window, 0, 7);
         const int win2 = line2UsesLine1 ? win1 : std::clamp (patch.line2.window, 0, 7);
 
-        l1 = muteLine1 ? 0.0f : upd933Osc1.process (freq1, w1a, w1b, win1, dcwNorm1, vol1);
-        l2 = muteLine2 ? 0.0f : upd933Osc2.process (freq2, w2a, w2b, win2, dcwNorm2, vol2);
+        // Chip voice routing (verified empirically against MAME mame0285):
+        // the modulated ("even") chip voice carries the modulation flags from
+        // patch byte 15 and its output is modulated by its partner's sample,
+        // which the chip processes first. In 1+2' the line-1 voice is the
+        // modulated one; in 1+1' both voices play line-1 material and the
+        // detuned line-2 voice is the modulated one. The firmware clears the
+        // modulation bits in the single-line modes.
+        const bool paired = patch.lineSelect >= 2;
+        const int mod = paired ? patch.line1Mod : 0;
+        const bool modOnLine1 = patch.lineSelect != 2;
+
+        auto renderLine = [&] (Upd933Oscillator& osc, double freq, int wa, int wb,
+                               int win, float dcwN, float vol, bool muted, float dcaGain) -> float
+        {
+            if (muted)
+                return 0.0f;
+            return osc.process (freq, wa, wb, win, dcwN, vol) * dcaGain;
+        };
+
+        // Pitch modulation, latched every 8 samples like the chip
+        // (m_sample_count & 7): source = partner output, or noise
+        // (0 / +32 semitones) when the source bit is set.
+        auto updatePm = [&] (float partnerSample)
+        {
+            if ((mod & 0x10) == 0)
+            {
+                pmSemitones = 0.0f;
+                return;
+            }
+            if (--pmCounter <= 0)
+            {
+                pmCounter = 8;
+                pmSemitones = (mod & 0x08) != 0
+                    ? (noise.next() > 0.0f ? 32.0f : 0.0f)
+                    : partnerSample * kPmGain;
+            }
+        };
+
+        float partner = 0.0f, modulated = 0.0f;
+        if (modOnLine1)
+        {
+            partner = renderLine (upd933Osc2, freq2, w2a, w2b, win2, dcwNorm2, vol2,
+                                  muteLine2, smoothedGainLine2);
+            updatePm (partner);
+            const double f = freq1 * std::pow (2.0, (double) pmSemitones / 12.0);
+            modulated = renderLine (upd933Osc1, f, w1a, w1b, win1, dcwNorm1, vol1,
+                                    muteLine1, smoothedGain);
+        }
+        else
+        {
+            partner = renderLine (upd933Osc1, freq1, w1a, w1b, win1, dcwNorm1, vol1,
+                                  muteLine1, smoothedGain);
+            updatePm (partner);
+            const double f = freq2 * std::pow (2.0, (double) pmSemitones / 12.0);
+            modulated = renderLine (upd933Osc2, f, w2a, w2b, win2, dcwNorm2, vol2,
+                                    muteLine2, smoothedGainLine2);
+        }
+
+        l1 = modOnLine1 ? modulated : partner;
+        l2 = modOnLine1 ? partner : modulated;
+
+        if ((mod & 0x20) != 0)   // ring: the voice output becomes the product
+            modulated *= partner * kRingGain;
+        if ((mod & 0x04) != 0)   // mute: negates the partner's output
+            modulated -= partner;
+
+        out = modulated + partner;
     }
     else
     {
@@ -383,18 +457,16 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
 
         const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
         l1 *= resonanceScale * PhaseDistortionOscillator::waveGain (wave1);
+
+        out = l1 * smoothedGain + l2 * smoothedGainLine2;
+
+        // Legacy additive ring/noise for the mathematical mode.
+        if (ringLevel > 0.0f)
+            out += 2.0f * ringLevel * l1 * l2 * smoothedGain * smoothedGainLine2;
+
+        if (noiseLevel > 0.0f)
+            out += 0.3f * noiseLevel * noise.next() * smoothedGain;
     }
-
-    // ---- Apply DCA per-line, then mix --------------------------------------
-    // Hardware architecture: each line has its own DCA before the mixer.
-    float out = l1 * smoothedGain + l2 * smoothedGainLine2;
-
-    // ---- Ring modulation and noise (post-mixer, shared) ---------------------
-    if (ringLevel > 0.0f)
-        out += 2.0f * ringLevel * l1 * l2 * smoothedGain * smoothedGainLine2;
-
-    if (noiseLevel > 0.0f)
-        out += 0.3f * noiseLevel * noise.next() * smoothedGain;
 
     // Hardware-absolute gain staging: one uPD933 voice outputs
     // cos_bipolar * 2^(13*index/511 - 1) in the chip's 16-bit domain, i.e.

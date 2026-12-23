@@ -60,6 +60,9 @@ struct Patch
     int detuneCoarse = 0;   // signed integer semitones from patch byte 3
                             // (octave*12 + note, hardware 0-47); parser-set,
                             // added on top of the fine knob for line 2
+    int line1Mod = 0;       // line-1 modulation bits (byte 15 & 0x3C):
+                            // ring 0x20, pitch-mod enable 0x10,
+                            // pitch-mod noise source 0x08, mute 0x04
 
     // Hardware performance/patch controls
     int octaveRange = 0;    // -1, 0, +1: octave transpose (hw OCTAVE RANGE)

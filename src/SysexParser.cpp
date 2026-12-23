@@ -316,7 +316,12 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
             out.pitchEnvDir = ld.dco.steps[0].directionDown ? 0 : 1;
         }
 
-        // Modulation (byte15 bits 5-2): ring 0x20, pitch-mod/noise 0x18.
+        // Modulation (byte15 bits 5-2): ring 0x20, pitch-mod enable 0x10,
+        // pitch-mod noise source 0x08, mute 0x04. The engine applies these
+        // to the line-1 voice (verified empirically against MAME: all
+        // factory presets carry the bits on line 1). modLevel/noiseLevel
+        // mirror the bits for the UI knobs.
+        out.line1Mod = ld.modulation & 0x3C;
         if ((ld.modulation & 0x20) != 0)  // ring
             out.modLevel = 99;
         else if ((ld.modulation & 0x18) != 0)  // noise
