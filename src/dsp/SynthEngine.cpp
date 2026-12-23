@@ -2,6 +2,22 @@
 
 namespace cz101
 {
+namespace
+{
+/** Output safety limiter: linear below `knee` (no distortion at normal
+    levels), smooth tanh knee above, asymptotically bounded by `ceiling`. */
+float softClip (float x) noexcept
+{
+    constexpr float knee = 0.75f;
+    constexpr float ceiling = 0.95f;
+    const float a = std::abs (x);
+    if (a <= knee)
+        return x;
+    const float y = knee + (ceiling - knee) * std::tanh ((a - knee) / (ceiling - knee));
+    return std::copysign (y, x);
+}
+}
+
 SynthEngine::SynthEngine()
 {
     prepare (48000.0);
@@ -18,7 +34,7 @@ void SynthEngine::prepare (double newSampleRate) noexcept
     }
 
     chorus.prepare (sampleRate);
-    dcIn = dcOut = 0.0f;
+    dcAvg = 0.0f;
 }
 
 void SynthEngine::reset() noexcept
@@ -160,10 +176,13 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
     }
 
     // Gentle DC blocker: ring modulation and the resonant shapes are not
-    // always symmetric around zero.
-    const float blocked = mono - dcIn + 0.9995f * dcOut;
-    dcIn = mono;
-    dcOut = blocked;
+    // always symmetric around zero. Tracks the DC component with a one-pole
+    // average and subtracts it. Unlike a differentiator-style blocker this
+    // has unity gain at audible frequencies and does not overshoot on fast
+    // waveform edges (bright phase-distortion shapes have near-vertical
+    // slopes that a first-difference term amplifies).
+    dcAvg += 0.0005f * (mono - dcAvg);
+    const float blocked = mono - dcAvg;
 
     // Loudness follows the polyphony: one note passes at unity and the gain
     // falls smoothly as voices join, so an eight-note chord stays roughly as
@@ -178,10 +197,11 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
 
     smoothedMaster += 0.01f * (masterLevel - smoothedMaster);
 
-    // Soft saturation: keeps the output strictly inside +/-1 without a hard
-    // clip (the resonant and ring-modulated shapes can peak above unity).
-    left = std::tanh (1.15f * (music + 1.5f * wetL) * smoothedMaster) * 0.9f;
-    right = std::tanh (1.15f * (music + 1.5f * wetR) * smoothedMaster) * 0.9f;
+    // Safety limiter, not a saturator: perfectly linear below the knee so
+    // normal levels pass undistorted, smooth tanh knee above it, bounded
+    // below full scale for chords and ring-mod peaks.
+    left = softClip ((music + 1.5f * wetL) * smoothedMaster);
+    right = softClip ((music + 1.5f * wetR) * smoothedMaster);
 
     status.activeVoices = active;
     status.heldNotes = held;

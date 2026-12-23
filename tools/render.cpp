@@ -226,7 +226,8 @@ int main (int argc, char** argv)
         const double f0 = binMagnitude (mono, 440.0, 24000);
         const double f2 = binMagnitude (mono, 880.0, 24000);
         std::printf ("       ring mod: carrier=%.4f  second=%.4f\n", f0, f2);
-        check ("ring mod changes the spectrum", std::abs (f0 - f2) > 0.01,
+        // Relative check: independent of the engine's gain staging.
+        check ("ring mod changes the spectrum", std::abs (f0 - f2) > 0.2 * f0,
                "f0=" + std::to_string (f0) + " f2=" + std::to_string (f2));
     }
 

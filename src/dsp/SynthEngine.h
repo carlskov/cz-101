@@ -68,8 +68,7 @@ private:
     float smoothedMusic = 0.05f;
     uint64_t noteCounter = 0;
     uint64_t lastTriggered = 0;
-    float dcIn = 0.0f;
-    float dcOut = 0.0f;
+    float dcAvg = 0.0f;
     Status status;
 
     // Performance controls

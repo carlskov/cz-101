@@ -372,7 +372,15 @@ void Voice::renderInto (float& outMono) noexcept
     if (noiseLevel > 0.0f)
         out += 0.3f * noiseLevel * noise.next() * smoothedGain;
 
-    outMono += out * gain;
+    // Fixed voice trim, sized for the worst case like the hardware's fixed
+    // gain staging. Two effects stack here: a dual-line voice sums to 2x a
+    // single line, and the engine's DC blocker raises the peak of asymmetric
+    // waveforms (pulse/resonant shapes at high DCW carry a large authentic
+    // DC offset — verified against the MAME uPD933 model — which the blocker
+    // removes, redistributing that energy into the peaks; Trumpet measures
+    // ~1.7x post-block vs pre-block). Single-line patches stay ~6 dB
+    // quieter, matching the hardware's line-select behaviour.
+    outMono += out * gain * 0.30f;
 }
 
 } // namespace cz101
