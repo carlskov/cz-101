@@ -18,7 +18,7 @@ CZ101Processor::CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir" })
+                            "pitch_env", "pitch_env_dir", "detune" })
         apvts.addParameterListener (id, this);
 
     // Start on the first factory program.
@@ -30,7 +30,7 @@ CZ101Processor::~CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir" })
+                            "pitch_env", "pitch_env_dir", "detune" })
         apvts.removeParameterListener (id, this);
 }
 
@@ -40,6 +40,14 @@ void CZ101Processor::parameterChanged (const juce::String& parameterID, float ne
     // approximation values programmatically — those shouldn't disable env8).
     if ((bool) apvts.state.getProperty ("isLoadingPreset", false))
         return;
+
+    // User moved the detune knob: render from the knob value, not the exact
+    // fine detune carried by a loaded patch.
+    if (parameterID == "detune")
+    {
+        apvts.state.setProperty ("detuneFineExact", false, nullptr);
+        return;
+    }
 
     // Map the changed parameter to the envelope it belongs to. When the user
     // tweaks an ADSR envelope param while 8-stage mode is active, disable the

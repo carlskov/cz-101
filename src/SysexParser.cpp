@@ -357,6 +357,11 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.detuneCoarse = sign * notes;
         const double fineSemis = sign * (double) preset.detuneFineByte / 256.0;
         out.detune = std::clamp ((int) std::lround (50.0 + fineSemis * 50.0), 0, 99);
+        // Keep the exact fine value for rendering: the 0-99 knob quantizes
+        // to ~2 cents, which audibly detunes loaded patches (beat-phase
+        // drift against hardware within a held note).
+        out.detuneFineSemis = (float) fineSemis;
+        out.detuneFineExact = true;
     }
 
     // Vibrato (shared)

@@ -250,6 +250,8 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.noiseLevel    = getInt (state, pid::noiseLevel);
     p.detune        = getInt (state, pid::detune);
     p.detuneCoarse  = (int) state.state.getProperty ("detuneCoarse", 0);
+    p.detuneFineSemis = (float) state.state.getProperty ("detuneFineSemis", 0.0f);
+    p.detuneFineExact = (bool) state.state.getProperty ("detuneFineExact", false);
     // Modulation bits derive from the UI knobs (ring / noise); this covers
     // every factory preset (ring 0x20, pitch-mod+noise 0x18).
     p.line1Mod      = (p.modLevel > 0 ? 0x20 : 0) | (p.noiseLevel > 0 ? 0x18 : 0);
@@ -392,6 +394,8 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::noiseLevel, p.noiseLevel);
     set (pid::detune, p.detune);
     state.state.setProperty ("detuneCoarse", p.detuneCoarse, nullptr);
+    state.state.setProperty ("detuneFineSemis", p.detuneFineSemis, nullptr);
+    state.state.setProperty ("detuneFineExact", p.detuneFineExact, nullptr);
     set (pid::octaveRange, p.octaveRange + 1);  // -1,0,+1 -> 0,1,2
     set (pid::lineSelect, p.lineSelect);
 

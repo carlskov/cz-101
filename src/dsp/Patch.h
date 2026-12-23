@@ -60,6 +60,10 @@ struct Patch
     int detuneCoarse = 0;   // signed integer semitones from patch byte 3
                             // (octave*12 + note, hardware 0-47); parser-set,
                             // added on top of the fine knob for line 2
+    float detuneFineSemis = 0.0f; // exact signed fine detune in semitones
+                            // (patch byte 2 / 256); used when detuneFineExact
+    bool detuneFineExact = false; // true = render detuneFineSemis, not the knob
+                            // (knob quantization would detune loaded patches)
     int line1Mod = 0;       // line-1 modulation bits (byte 15 & 0x3C):
                             // ring 0x20, pitch-mod enable 0x10,
                             // pitch-mod noise source 0x08, mute 0x04

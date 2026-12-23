@@ -71,15 +71,31 @@ void Voice::prepare (double newSampleRate) noexcept
 void Voice::setPatch (const Patch& newPatch) noexcept
 {
     patch = newPatch;
+
+    // 1+1' line select: the hardware gives BOTH chip voices line-1 params
+    // (firmware VOICE_INFO +15 USES_LINE_2_PARAMS is clear on both voices of
+    // the pair; the envelope write routines select patch line 1 for both).
+    // Line 2's envelopes are ignored sonically in this mode, so drive our
+    // line-2 generators from line 1's data. (Waves/window already follow
+    // line 1 via line2UsesLine1 in renderInto.)
+    if (patch.lineSelect == 2)
+    {
+        patch.dcaEnv8Line2 = patch.dcaEnv8;
+        patch.dcwEnv8Line2 = patch.dcwEnv8;
+        patch.dcoEnv8Line2 = patch.dcoEnv8;
+    }
+
     ringLevel = mixGain (patch.modLevel);
     noiseLevel = mixGain (patch.noiseLevel);
 
     // Line 2 detune: hardware applies signed semitones = coarse (patch
     // byte 3: octave*12+note) + fine (byte 2 / 256) to the even/line-2
-    // voice when the lines are paired. Our knob covers the fine part
-    // (+/- ~1 semitone); detuneCoarse carries the integer part exactly.
-    const double detuneSemis = (double) patch.detuneCoarse
-                             + ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
+    // voice when the lines are paired. Loaded patches carry the exact fine
+    // value (detuneFineExact); the knob covers the fine part for live
+    // tweaking (+/- ~1 semitone).
+    const double fineSemis = patch.detuneFineExact ? (double) patch.detuneFineSemis
+                             : ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
+    const double detuneSemis = (double) patch.detuneCoarse + fineSemis;
     line2Ratio = (float) std::pow (2.0, detuneSemis / 12.0);
 
     // Forward 8-stage envelope data to the DSP.
@@ -125,11 +141,12 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
     startOrder = order;
     held = true;
 
-    const double randomPhase = (double) ((order * 2654435761ull) % 100000ull) / 100000.0;
-    osc1.reset (randomPhase);
-    osc2.reset (randomPhase);
-    upd933Osc1.reset (randomPhase);
-    upd933Osc2.reset (randomPhase);
+    // Hardware zeroes the uPD933 phase counters on note-on (regs 98-9f),
+    // so both oscillators start at phase 0.
+    osc1.reset (0.0);
+    osc2.reset (0.0);
+    upd933Osc1.reset (0.0);
+    upd933Osc2.reset (0.0);
 
     frequency = pitchmath::noteToHz (note);
 
@@ -376,16 +393,16 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         const int win1 = std::clamp (patch.line1.window, 0, 7);
         const int win2 = line2UsesLine1 ? win1 : std::clamp (patch.line2.window, 0, 7);
 
-        // Chip voice routing (verified empirically against MAME mame0285):
-        // the modulated ("even") chip voice carries the modulation flags from
-        // patch byte 15 and its output is modulated by its partner's sample,
-        // which the chip processes first. In 1+2' the line-1 voice is the
-        // modulated one; in 1+1' both voices play line-1 material and the
-        // detuned line-2 voice is the modulated one. The firmware clears the
-        // modulation bits in the single-line modes.
+        // Chip voice routing (verified against MAME mame0285 + firmware voice
+        // dumps): the modulated chip voice is always the EVEN one of the pair
+        // (modulation bits can only land on even voices, MAME upd933.cpp
+        // regs 68-6f). The even voice carries the detune and - in 1+2' mode -
+        // line-2 params (firmware VOICE_INFO +15 USES_LINE_2_PARAMS flag); the
+        // odd partner always plays line-1 material at base pitch. So in both
+        // paired modes: partner = osc1 (line 1), modulated = osc2 (detuned).
+        // The firmware clears the modulation bits in the single-line modes.
         const bool paired = patch.lineSelect >= 2;
         const int mod = paired ? patch.line1Mod : 0;
-        const bool modOnLine1 = patch.lineSelect != 2;
 
         auto renderLine = [&] (Upd933Oscillator& osc, double freq, int wa, int wb,
                                int win, float dcwN, float vol, bool muted, float dcaGain) -> float
@@ -415,16 +432,6 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         };
 
         float partner = 0.0f, modulated = 0.0f;
-        if (modOnLine1)
-        {
-            partner = renderLine (upd933Osc2, freq2, w2a, w2b, win2, dcwNorm2, vol2,
-                                  muteLine2, smoothedGainLine2);
-            updatePm (partner);
-            const double f = freq1 * std::pow (2.0, (double) pmSemitones / 12.0);
-            modulated = renderLine (upd933Osc1, f, w1a, w1b, win1, dcwNorm1, vol1,
-                                    muteLine1, smoothedGain);
-        }
-        else
         {
             partner = renderLine (upd933Osc1, freq1, w1a, w1b, win1, dcwNorm1, vol1,
                                   muteLine1, smoothedGain);
@@ -433,9 +440,6 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
             modulated = renderLine (upd933Osc2, f, w2a, w2b, win2, dcwNorm2, vol2,
                                     muteLine2, smoothedGainLine2);
         }
-
-        l1 = modOnLine1 ? modulated : partner;
-        l2 = modOnLine1 ? partner : modulated;
 
         if ((mod & 0x20) != 0)   // ring: the voice output becomes the product
             modulated *= partner * kRingGain;

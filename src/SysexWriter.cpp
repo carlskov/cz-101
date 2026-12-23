@@ -157,7 +157,8 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
     // the serialized fine_value skips 16/32/48).
     // Our patch stores coarse integer semitones + a fine knob (+/- ~1 st).
     const int coarse = std::clamp (patch.detuneCoarse, -127, 127);
-    const double fineSemis = ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
+    const double fineSemis = patch.detuneFineExact ? (double) patch.detuneFineSemis
+                             : ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
     const double totalSemis = (double) coarse + fineSemis;
     const bool negative = totalSemis < 0.0;
     const double absTotal = std::abs (totalSemis);
