@@ -213,10 +213,10 @@ struct ControlSpecEntry
 constexpr ControlSpecEntry controlSpec[] =
 {
     { cz101::pid::line1Wave,    0,   7,  0, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-2" },
-    { cz101::pid::line1Level,   0,  99, 99, "ext: hw sets line level via its 8-step DCA env" },
+    { cz101::pid::line1Level,   0,  99, 99, "ext: uPD933 has no volume register; DCA env directly scales output (MAME upd933_ref.cpp:377). Pre-DCA gain for sound design; defaults to 99 for ROM presets" },
     { cz101::pid::line1Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
-    { cz101::pid::line2Level,   0,  99, 99, "ext" },
+    { cz101::pid::line2Level,   0,  99, 99, "ext: same as line1Level — pre-DCA gain, defaults to 99 for ROM presets" },
     { cz101::pid::line2Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
     { cz101::pid::oscMode,      0,   1,  1, "ext: selects mathematical approximation vs uPD933 chip model (default: uPD933)" },

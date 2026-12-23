@@ -230,7 +230,9 @@ without adding APVTS parameters.
 ## Next Steps (Priority Order)
 
 1. **Missing hardware controls:** portamento, bend range, octave range,
-   line select.
+   line select. (Parameter range audit completed 2026-12-23 — see
+   `docs/PLAN_CONTROL_FIDELITY.md` addendum. 21/31 params match hardware,
+   10 intentional extensions, 2 flagged deviations, 5 not modeled.)
 
 2. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).

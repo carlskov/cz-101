@@ -107,6 +107,24 @@ Still open (documented deviation, decide later):
 4. Pitch env: one-shot sweep, fixed +/-24 semitone depth, speed value (vs
    hardware DCO env LEVEL with 66 = +1 octave).
 
+## Addendum: Line Level Investigation (2026-12-23)
+
+Verified against MAME `upd933_ref.cpp:377-379`: the uPD933 chip has **no
+separate volume register**. Amplitude is controlled entirely by the DCA
+envelope's current value, which directly indexes the volume table:
+
+```cpp
+const u16 volume = m_dca[vnum].m_current >> ENV_DCA_SHIFT;
+sample = ((s32)sample * t.volume[volume]) >> VOLUME_SHIFT;
+```
+
+**Decision: keep `line1Level`/`line2Level` as plugin extensions (Option A).**
+They apply a pre-DCA gain at the oscillator input. ROM presets default to
+99 (full), so hardware patches sound authentic — the DCA envelope data does
+all the amplitude work, matching the chip. The knobs are useful for sound
+design (balancing lines differently than the original patch). Provenance
+strings in `controlSpec[]` updated to document this.
+
 ## Steps
 
 1. ~~**Audit parameter definitions against hardware spec.**~~ **DONE** — see
