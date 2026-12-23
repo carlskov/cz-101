@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `8f9dcda`)
+> Last updated: 2026-12-23 (commit `79c16d0`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -65,9 +65,11 @@ render window). Not caused by recent changes.
    envelopes for line 1 and line 2. Only line 1's envelopes are wired up.
    Line 2 shares line 1's envelope data.
 
-3. **No 8-stage envelope visual display.** The UI shows ADSR approximations.
-   The actual 8-stage step data (rates, levels, sustain point, end step) is
-   not visualized.
+3. **~~No 8-stage envelope visual display.~~ FIXED.** The DCA and DCW
+   displays now show the actual 8-stage step data (rates, levels, sustain
+   point, end step) when `use8StageEnvelopes && env8.enabled`. See
+   `src/ui/Envelope8Renderer.h`. Displays switch automatically between
+   8-stage and ADSR rendering.
 
 4. **No 8-stage editing UI.** Users can't edit individual steps. The data is
    loaded from ROM presets but can't be modified. (Partial mitigation: tweaking
@@ -90,6 +92,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `79c16d0` | **8-stage envelope visual display** — Envelope8Renderer.h shared helper. DCA/DCW displays show actual step data (rates, levels, sustain/end markers, step numbers) when 8-stage mode is active. Auto-switches to ADSR rendering when env8 is disabled. |
 | `8f9dcda` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
 | `9c7edaf` | **8-stage Rate/Level envelope support** — EnvelopeGenerator8, Patch.Envelope8Data, Voice dual-path, sysex parser fills 8-stage data, ValueTree persistence |
 | `218c56d` | **Real ROM factory presets** — replaced third-party internal RAM dumps with actual ROM data from ajxs/casio_cz101_rom_disassembly |
@@ -127,8 +130,9 @@ render window). Not caused by recent changes.
 
 | File | Purpose |
 |------|---------|
-| `WaveformDisplay.{h,cpp}` | DCW envelope contour + waveform, in Panel 1. Renders at sustain-level DCW. Matches DSP timing/curves. |
-| `DcaEnvelopeDisplay.{h,cpp}` | DCA ADSR contour, in Panel 2. |
+| `Envelope8Renderer.h` | **NEW** — Shared 8-stage envelope renderer. `compute()` calculates polyline points/step boundaries/sustain/end markers. `draw()` renders with markers. `label()` generates compact text (e.g. "8ST E4 S2"). |
+| `WaveformDisplay.{h,cpp}` | DCW envelope contour + waveform, in Panel 1. Shows 8-stage steps when active, ADSR otherwise. Renders waveform at sustain-level DCW. |
+| `DcaEnvelopeDisplay.{h,cpp}` | DCA envelope contour, in Panel 2. Shows 8-stage steps when active, ADSR otherwise. |
 | `Controls.{h,cpp}` | `ParameterStrip` (drag-to-set value bars), `SectionPanel`, `KnobStrip`. |
 | `LookAndFeel.{h,cpp}` | CZ-101 colors: red buttons (#b02424), charcoal body (#1e1e20), green LCD. |
 
@@ -213,25 +217,21 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **8-stage envelope visual display.** Show the actual step levels/rates
-   in the DCW/DCA displays instead of (or alongside) the ADSR approximation.
-   The data is in `Patch::dcaEnv8`/`dcwEnv8`/`dcoEnv8`.
-
-2. **Line 2 envelopes.** Wire up line 2's DCA/DCW/DCO envelopes from the
+1. **Line 2 envelopes.** Wire up line 2's DCA/DCW/DCO envelopes from the
    sysex data (currently only line 1 is used).
 
-3. **Window selection UI.** Add a window function selector (0-7) for each
+2. **Window selection UI.** Add a window function selector (0-7) for each
    line. The uPD933 oscillator already supports it.
 
-4. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
+3. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
    Set sustain point and end step.
 
-5. **Missing hardware controls:** portamento, bend range, octave range,
+4. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-6. **.syx file loading from disk.** Add a file browser button.
+5. **.syx file loading from disk.** Add a file browser button.
 
-7. **AB verification.** Compare output against real hardware recordings
+6. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
 
 ## Test Coverage
