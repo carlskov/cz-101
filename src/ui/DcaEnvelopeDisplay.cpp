@@ -1,5 +1,6 @@
 #include "DcaEnvelopeDisplay.h"
 
+#include "Envelope8Renderer.h"
 #include "LookAndFeel.h"
 #include "Parameters.h"
 #include "dsp/EnvelopeGenerator.h"
@@ -19,15 +20,31 @@ void DcaEnvelopeDisplay::timerCallback()
 {
     const Patch patch = Parameters::readPatch (proc.parameters());
 
+    // Check if 8-stage data changed (compare a hash of the env8 data).
+    const bool env8Active = patch.use8StageEnvelopes && patch.dcaEnv8.enabled;
+    int env8Hash = 0;
+    if (env8Active)
+    {
+        env8Hash = patch.dcaEnv8.endStep * 31 + patch.dcaEnv8.sustainStep * 17
+                 + (patch.dcaEnv8.enabled ? 1 : 0);
+        for (int i = 0; i < 8; ++i)
+            env8Hash = env8Hash * 31 + patch.dcaEnv8.steps[i].rate * 7
+                     + patch.dcaEnv8.steps[i].level * 13;
+    }
+
     if (patch.dcaAttack != lastAttack
         || patch.dcaDecay != lastDecay
         || patch.dcaSustain != lastSustain
-        || patch.dcaRelease != lastRelease)
+        || patch.dcaRelease != lastRelease
+        || env8Hash != lastEnv8Hash
+        || env8Active != lastEnv8Active)
     {
         lastAttack = patch.dcaAttack;
         lastDecay = patch.dcaDecay;
         lastSustain = patch.dcaSustain;
         lastRelease = patch.dcaRelease;
+        lastEnv8Hash = env8Hash;
+        lastEnv8Active = env8Active;
         renderEnvelope();
         repaint();
     }
@@ -82,48 +99,65 @@ void DcaEnvelopeDisplay::paint (juce::Graphics& g)
     auto area = getLocalBounds().reduced (6);
     auto labelArea = area.removeFromTop (12);
 
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    const bool use8Stage = patch.use8StageEnvelopes && patch.dcaEnv8.enabled;
+
     // Baseline
     g.setColour (colours::lcd.withMultipliedAlpha (0.2f));
     g.drawHorizontalLine (area.getBottom() - 2, (float) area.getX(), (float) area.getRight());
 
-    if (! envelopePoints.empty())
+    if (use8Stage)
     {
-        juce::Path path;
-        const float w = (float) area.getWidth();
-        const float h = (float) area.getHeight();
+        // Render the actual 8-stage Rate/Level envelope.
+        Envelope8Renderer::draw (g, area, patch.dcaEnv8,
+                                 colours::lcdText.withMultipliedAlpha (0.8f),
+                                 colours::lcdText.withMultipliedAlpha (0.15f),
+                                 colours::accent);
 
-        for (int i = 0; i < (int) envelopePoints.size(); ++i)
+        g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
+        g.setFont (printedFont (8.0f, true));
+        g.drawText ("DCA " + Envelope8Renderer::label (patch.dcaEnv8),
+                    labelArea, juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        // Render ADSR approximation.
+        if (! envelopePoints.empty())
         {
-            const float x = (float) area.getX() + w * (float) i / (float) (envelopePoints.size() - 1);
-            const float y = (float) area.getBottom() - envelopePoints[(size_t) i] * h * 0.9f - 2.0f;
+            juce::Path path;
+            const float w = (float) area.getWidth();
+            const float h = (float) area.getHeight();
 
-            if (i == 0)
-                path.startNewSubPath (x, y);
-            else
-                path.lineTo (x, y);
+            for (int i = 0; i < (int) envelopePoints.size(); ++i)
+            {
+                const float x = (float) area.getX() + w * (float) i / (float) (envelopePoints.size() - 1);
+                const float y = (float) area.getBottom() - envelopePoints[(size_t) i] * h * 0.9f - 2.0f;
+
+                if (i == 0)
+                    path.startNewSubPath (x, y);
+                else
+                    path.lineTo (x, y);
+            }
+
+            juce::Path fillPath = path;
+            fillPath.lineTo ((float) area.getRight(), (float) area.getBottom());
+            fillPath.lineTo ((float) area.getX(), (float) area.getBottom());
+            fillPath.closeSubPath();
+            g.setColour (colours::lcdText.withMultipliedAlpha (0.15f));
+            g.fillPath (fillPath);
+
+            g.setColour (colours::lcdText.withMultipliedAlpha (0.8f));
+            g.strokePath (path, juce::PathStrokeType (1.2f));
         }
 
-        // Fill under the curve
-        juce::Path fillPath = path;
-        fillPath.lineTo ((float) area.getRight(), (float) area.getBottom());
-        fillPath.lineTo ((float) area.getX(), (float) area.getBottom());
-        fillPath.closeSubPath();
-        g.setColour (colours::lcdText.withMultipliedAlpha (0.15f));
-        g.fillPath (fillPath);
-
-        g.setColour (colours::lcdText.withMultipliedAlpha (0.8f));
-        g.strokePath (path, juce::PathStrokeType (1.2f));
+        g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
+        g.setFont (printedFont (8.0f, true));
+        g.drawText ("DCA  A" + juce::String (patch.dcaAttack)
+                  + " D" + juce::String (patch.dcaDecay)
+                  + " S" + juce::String (patch.dcaSustain)
+                  + " R" + juce::String (patch.dcaRelease),
+                  labelArea, juce::Justification::centredLeft, false);
     }
-
-    // Label
-    const Patch patch = Parameters::readPatch (proc.parameters());
-    g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
-    g.setFont (printedFont (8.0f, true));
-    g.drawText ("DCA  A" + juce::String (patch.dcaAttack)
-              + " D" + juce::String (patch.dcaDecay)
-              + " S" + juce::String (patch.dcaSustain)
-              + " R" + juce::String (patch.dcaRelease),
-              labelArea, juce::Justification::centredLeft, false);
 }
 
 } // namespace cz101

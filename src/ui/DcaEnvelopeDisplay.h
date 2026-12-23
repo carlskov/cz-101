@@ -33,6 +33,8 @@ private:
     int lastDecay = -1;
     int lastSustain = -1;
     int lastRelease = -1;
+    int lastEnv8Hash = -1;
+    bool lastEnv8Active = false;
 
     static constexpr int numPoints = 128;
 };

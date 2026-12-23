@@ -53,6 +53,8 @@ private:
     int lastMode = -1;
     int lastLevel = -1;
     int lastLevel2 = -1;
+    int lastDcwEnv8Hash = -1;
+    bool lastDcwEnv8Active = false;
 
     static constexpr int numPoints = 256;
     static constexpr int numEnvPoints = 128;
