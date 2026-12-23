@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `d79fe7a`)
+> Last updated: 2026-12-23 (commit `83a090f`)
 > Status: 52/52 tests + MAME verification passing, clean working tree
 
 ## Project Goal
@@ -86,10 +86,10 @@ render window). Not caused by recent changes.
    the TONE panel. Note: window functions are not exposed in CZ-101
    sysex data — they default to 0 (---) for ROM presets.
 
-6. **~~Missing hardware controls~~ PARTIALLY DONE.** Octave range
-   (-1/0/+1) and line select (1/2/1+1'/1+2') implemented (commit
-   `d79fe7a`). Still missing: portamento time (0-99), bend range (0-12)
-   — these are performance controls requiring MIDI handling.
+6. **~~Missing hardware controls~~ ALL DONE.** Octave range (-1/0/+1),
+   line select (1/2/1+1'/1+2'), bend range (0-12 semitones), and
+   portamento (time 0-99 + on/off) all implemented. Commits `d79fe7a`
+   (octave+line) and `83a090f` (bend+portamento).
 
 7. **Pitch env semantics differ.** Plugin uses one-shot ±24 semitone sweep;
    hardware DCO envelope uses LEVEL where 66 = +1 octave. (The 8-stage DCO
@@ -109,7 +109,9 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
-| `43a66d2` | **MAME reference comparison** — tests/upd933_mame_compare verifies core uPD933 math against MAME formulas: 182,783 checks, 0 errors. Cosine table, phase warping (8 waves), window functions (8 windows), volume curve all match. Made static math methods public for testing. |
+| `83a090f` | **Bend range + portamento** — MIDI pitch bend handling (0-12 semitones), portamento glide (time 0-99 + on/off). Voice glide interpolation, SynthEngine noteOn glide logic. MOD panel 14 strips. |
+| `d79fe7a` | **Octave range + line select** — OCTAVE RANGE (-1/0/+1) and LINE SELECT (1/2/1+1'/1+2') patch parameters. Parsed from/written to sysex PFLAG. Voice frequency transpose + line muting. |
+| `0f09831` | **MAME chip-level diagnostic** — programs actual MAME uPD933 model, 21/21 waveform comparisons at correlation=1.0000. Plus CZ-101 firmware ROMs added to `cz101/` |
 | `a0115dd` | **Preset saving (.syx export)** — SysexWriter class converts Patch → 264-byte sysex. SAVE button in header. Round-trip verified by test. Vibrato uses simplified encoding (hardware uses 3-byte tables). |
 | `fd023de` | **.syx file loading from disk** — LOAD button in header opens file browser. Uses SysexParser::loadFile() + Parameters::applyPatch(). OK/ERR visual feedback. |
 | `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
@@ -142,7 +144,7 @@ render window). Not caused by recent changes.
 
 | File | Purpose |
 |------|---------|
-| `Parameters.{h,cpp}` | 30 APVTS parameters. `readPatch`/`applyPatch` now also handle 8-stage data via `readEnvelope8`/`writeEnvelope8` (ValueTree child node "env8"). |
+| `Parameters.{h,cpp}` | 36 APVTS parameters. `readPatch`/`applyPatch` handle 8-stage data via `readEnvelope8`/`writeEnvelope8` (ValueTree child node "env8"). |
 | `SysexParser.{h,cpp}` | Decodes 264-byte sysex. `parseToPatch` fills both 8-stage data AND ADSR approximation. `factoryPresetName` has correct ROM names. |
 | `SysexWriter.{h,cpp}` | **NEW** — Encodes Patch → 264-byte sysex. Reverse of parser's decode functions. `patchToSysex()` + `saveFile()`. Round-trip verified. |
 | `PresetManager.cpp` | 35 programs: 16 HW FACTORY (ROM sysex) + 19 original. |
@@ -242,24 +244,23 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **Missing hardware controls:** portamento, bend range, octave range,
-   line select. (Parameter range audit completed 2026-12-23 — see
-   `docs/PLAN_CONTROL_FIDELITY.md` addendum. 21/31 params match hardware,
-   10 intentional extensions, 2 flagged deviations, 5 not modeled.)
+1. **~~Missing hardware controls~~ ALL DONE.** Octave range, line select,
+   bend range, portamento all implemented.
 
-2. **~~AB verification~~ STRONG.** Three levels of verification done:
-   - **Math formulas**: 182,783 checks vs MAME reference, 0 errors
-     (`tests/upd933_mame_compare`)
-   - **Chip-level audio**: 21/21 waveform comparisons, correlation=1.0000
-     (`tests/mame_chip_compare` — programs actual MAME uPD933 model)
-   - **Full MAME emulation**: ROMs set up in `cz101/` (CPU + program ROMs,
-     CRCs verified). MAME 0.285 boots the CZ-101 driver. Note triggering
-     for audio capture requires manual interaction or complex scripting
-     (Lua API changes in 0.285, no MIDI tools installed). ROMs available
-     at `~/Downloads/mame0285-arm64/roms/cz101.zip` for future use.
+2. **~~AB verification~~ STRONG.** Math formulas (182,783 checks),
+   chip-level audio (21/21 correlation=1.0000), MAME ROMs booting.
 
 3. **End step editing UI.** Currently end step is read-only from ROM
    presets. Could add shift+click or a modifier to set end step.
+
+4. **Full MAME audio comparison.** ROMs are set up and MAME boots the
+   CZ-101. Triggering notes for audio capture requires either manual
+   interaction or MIDI routing setup. The infrastructure is in place.
+
+5. **Fix pre-existing `cz101_render` failure.** "envelope releases to
+   silence" check fails because the render tool sets `dcaAttack=0`
+   (4 seconds after rate-direction fix) — longer than the 1.5s render
+   window. Update the render tool's test parameters.
 
 ## Test Coverage
 
