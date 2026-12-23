@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `TODO`)
+> Last updated: 2026-12-23 (commit `8f9dcda`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -90,7 +90,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
-| `TODO` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
+| `8f9dcda` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
 | `9c7edaf` | **8-stage Rate/Level envelope support** — EnvelopeGenerator8, Patch.Envelope8Data, Voice dual-path, sysex parser fills 8-stage data, ValueTree persistence |
 | `218c56d` | **Real ROM factory presets** — replaced third-party internal RAM dumps with actual ROM data from ajxs/casio_cz101_rom_disassembly |
 | `c247d6f` | DCW envelope direction fix, key follow unification, viz matching DSP |
