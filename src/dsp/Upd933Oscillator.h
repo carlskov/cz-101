@@ -73,11 +73,14 @@ public:
         @param wave1      Waveform for odd cycles (0-7), set equal to wave0 for steady
         @param window     Window function (0-7)
         @param dcw        Phase distortion amount, 0.0 (sine) to 1.0 (hardware max 1016)
-        @param volume     Volume, 0.0 to 1.0 (exponential curve applied internally)
         @returns          Bipolar sample, nominally -1.0 to +1.0
+
+        The chip's logarithmic volume table is NOT applied here: like the
+        hardware, volume comes from the DCA envelope driving the table
+        (EnvelopeGenerator8::dcaGain), applied by the caller.
     */
     inline float process (double freqHz, int wave0, int wave1, int window,
-                          float dcw, float volume) noexcept
+                          float dcw) noexcept
     {
         // Phase accumulator: 0.0 to 2.0 (two cycles, wave alternates each cycle)
         const int cyclePos = (int) (phase * (double) tableSize) & phaseMask;
@@ -115,9 +118,6 @@ public:
             if (win != 0)
                 sample *= (float) (tableSize - win) / (float) tableSize;
         }
-
-        // Volume (exponential curve from hardware)
-        sample *= volumeCurve (volume);
 
         // Advance phase (2.0 = two full cycles before wrap)
         phase += freqHz / sampleRate;
@@ -249,21 +249,6 @@ public:
             default:
                 return (0x3ff ^ (pos & 0x3ff)) * 2;
         }
-    }
-
-    /** Exponential volume curve matching the hardware's volume table.
-
-        Hardware: volume[i] = 2^(12 + i/0x1ff) for i in 1..0x1ff, volume[0] = 0
-        Normalized: 2^(i/0x1ff - 1) maps 0.0->0.0, 1.0->1.0
-        Public for testing against the MAME reference model.
-    */
-    static float volumeCurve (float vol) noexcept
-    {
-        if (vol <= 0.0f) return 0.0f;
-        if (vol >= 1.0f) return 1.0f;
-        // Hardware uses 9-bit volume index (0..0x1ff)
-        const float idx = vol * 511.0f;
-        return std::pow (2.0f, idx / 511.0f - 1.0f);
     }
 
     /** The raised cosine table, normalized to -1.0..+1.0.

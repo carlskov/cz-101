@@ -194,8 +194,6 @@ void WaveformDisplay::timerCallback()
         || patch.line1.window != lastWindow
         || patch.line2.window != lastWindow2
         || (int) patch.useUpd933 != lastMode
-        || patch.line1.level != lastLevel
-        || patch.line2.level != lastLevel2
         || dcwEnv8Hash != lastDcwEnv8Hash
         || dcwEnv8Active != lastDcwEnv8Active)
     {
@@ -211,8 +209,6 @@ void WaveformDisplay::timerCallback()
         lastWindow = patch.line1.window;
         lastWindow2 = patch.line2.window;
         lastMode = (int) patch.useUpd933;
-        lastLevel = patch.line1.level;
-        lastLevel2 = patch.line2.level;
         lastDcwEnv8Hash = dcwEnv8Hash;
         lastDcwEnv8Active = dcwEnv8Active;
 
@@ -340,14 +336,12 @@ void WaveformDisplay::renderWaveform()
         const int wave2 = std::clamp (patch.line2.wave, 0, 7);
         const int win1 = std::clamp (patch.line1.window, 0, 7);
         const int win2 = std::clamp (patch.line2.window, 0, 7);
-        const float vol1 = std::clamp ((float) patch.line1.level / 99.0f, 0.0f, 1.0f);
-        const float vol2 = std::clamp ((float) patch.line2.level / 99.0f, 0.0f, 1.0f);
         const float dcwNorm = std::clamp (dcw / 99.0f, 0.0f, 1.0f);
 
         for (int i = 0; i < numPoints; ++i)
         {
-            const float l1 = osc1.process (freq, wave1, wave1, win1, dcwNorm, vol1);
-            const float l2 = osc2.process (freq, wave2, wave2, win2, dcwNorm, vol2);
+            const float l1 = osc1.process (freq, wave1, wave1, win1, dcwNorm);
+            const float l2 = osc2.process (freq, wave2, wave2, win2, dcwNorm);
             points[(size_t) i] = l1 + l2;
         }
     }
@@ -359,10 +353,9 @@ void WaveformDisplay::renderWaveform()
         osc.reset (0.0);
         const auto wave = static_cast<PhaseDistortionOscillator::Wave> (
             std::clamp (patch.line1.wave, 0, 2));
-        const float level = (float) patch.line1.level / 99.0f;
 
         for (int i = 0; i < numPoints; ++i)
-            points[(size_t) i] = osc.process (freq, dcw, wave, level, sr);
+            points[(size_t) i] = osc.process (freq, dcw, wave, 1.0f, sr);
     }
 }
 

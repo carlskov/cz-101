@@ -68,8 +68,6 @@ private:
     int lastWindow = -1;
     int lastWindow2 = -1;
     int lastMode = -1;
-    int lastLevel = -1;
-    int lastLevel2 = -1;
     int lastDcwEnv8Hash = -1;
     bool lastDcwEnv8Active = false;
 

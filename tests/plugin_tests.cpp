@@ -30,8 +30,8 @@ bool patchesEqual (const Patch& a, const Patch& b)
         return true;
     };
 
-    return a.line1.wave == b.line1.wave && a.line1.level == b.line1.level
-        && a.line2.wave == b.line2.wave && a.line2.level == b.line2.level
+    return a.line1.wave == b.line1.wave
+        && a.line2.wave == b.line2.wave
         && a.resonance == b.resonance
         && a.useUpd933 == b.useUpd933
         && a.dcaAttack == b.dcaAttack && a.dcaDecay == b.dcaDecay
@@ -218,10 +218,8 @@ struct ControlSpecEntry
 constexpr ControlSpecEntry controlSpec[] =
 {
     { cz101::pid::line1Wave,    0,   7,  0, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-2" },
-    { cz101::pid::line1Level,   0,  99, 99, "ext: uPD933 has no volume register; DCA env directly scales output (MAME upd933_ref.cpp:377). Pre-DCA gain for sound design; defaults to 99 for ROM presets" },
     { cz101::pid::line1Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
-    { cz101::pid::line2Level,   0,  99, 99, "ext: same as line1Level — pre-DCA gain, defaults to 99 for ROM presets" },
     { cz101::pid::line2Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
     { cz101::pid::oscMode,      0,   1,  1, "ext: selects mathematical approximation vs uPD933 chip model (default: uPD933)" },
@@ -481,7 +479,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 35);   // 15 tone + 6 envelope + 14 mod
+    CHECK (strips.size() == 33);   // 13 tone + 6 envelope + 14 mod
 
     int stripsFullyChecked = 0;
 
@@ -532,7 +530,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 35);
+    CHECK (stripsFullyChecked == 33);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
@@ -958,10 +956,8 @@ TEST_CASE (sysex_writer_round_trip)
     // Build a patch with distinctive values across all parameters.
     Patch original;
     original.line1.wave = 3;       // DBL
-    original.line1.level = 85;
     original.line1.window = 2;
     original.line2.wave = 5;       // RES1
-    original.line2.level = 70;
     original.line2.window = 4;
     original.resonance = true;
     original.useUpd933 = true;

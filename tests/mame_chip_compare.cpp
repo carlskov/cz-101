@@ -114,11 +114,11 @@ int main()
             osc.setSampleRate (SAMPLE_RATE);
             osc.reset (0.0);
             for (int i = 0; i < SETTLE_SAMPLES; ++i)
-                osc.process (freq, wave, wave, 0, ourDcw, 1.0f);
+                osc.process (freq, wave, wave, 0, ourDcw);
 
             std::vector<float> ourOutput (NUM_SAMPLES);
             for (int i = 0; i < NUM_SAMPLES; ++i)
-                ourOutput[(size_t) i] = osc.process (freq, wave, wave, 0, ourDcw, 1.0f);
+                ourOutput[(size_t) i] = osc.process (freq, wave, wave, 0, ourDcw);
 
             // Normalize and compare
             double mameMean = 0.0, ourMean = 0.0;
@@ -189,12 +189,12 @@ int main()
         osc.setSampleRate (SAMPLE_RATE);
         osc.reset (0.0);
         for (int i = 0; i < SETTLE_SAMPLES; ++i)
-            osc.process (freq, 3, 3, window, 0.5f, 1.0f);
+            osc.process (freq, 3, 3, window, 0.5f);
         std::vector<float> ourOut (NUM_SAMPLES);
         double ourMean = 0.0;
         for (int i = 0; i < NUM_SAMPLES; ++i)
         {
-            ourOut[(size_t) i] = osc.process (freq, 3, 3, window, 0.5f, 1.0f);
+            ourOut[(size_t) i] = osc.process (freq, 3, 3, window, 0.5f);
             ourMean += ourOut[(size_t) i];
         }
         ourMean /= NUM_SAMPLES;

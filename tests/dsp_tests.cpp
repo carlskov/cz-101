@@ -117,7 +117,7 @@ TEST_CASE (oscillator_amount_is_continuous)
 
 namespace
 {
-std::vector<float> renderUpd933 (int wave, int window, float dcw, float vol,
+std::vector<float> renderUpd933 (int wave, int window, float dcw,
                                   double freq, int numSamples = 48000)
 {
     cz101::Upd933Oscillator osc;
@@ -126,7 +126,7 @@ std::vector<float> renderUpd933 (int wave, int window, float dcw, float vol,
     std::vector<float> out ((size_t) numSamples);
 
     for (auto& s : out)
-        s = osc.process (freq, wave, wave, window, dcw, vol);
+        s = osc.process (freq, wave, wave, window, dcw);
 
     return out;
 }
@@ -136,7 +136,7 @@ TEST_CASE (upd933_all_eight_waveforms_produce_output)
 {
     for (int wave = 0; wave < 8; ++wave)
     {
-        const auto x = renderUpd933 (wave, 0, 0.5f, 1.0f, 220.0);
+        const auto x = renderUpd933 (wave, 0, 0.5f, 220.0);
         CHECK (rms (x) > 0.01);           // each waveform makes sound
         CHECK (maxAmplitude (x) < 2.0);   // stays in reasonable range
         for (float s : x)
@@ -147,7 +147,7 @@ TEST_CASE (upd933_all_eight_waveforms_produce_output)
 TEST_CASE (upd933_dcw_zero_double_sine_is_pure)
 {
     // Wave 3 (double sine) with DCW=0 should be a clean cosine
-    const auto x = renderUpd933 (3, 0, 0.0f, 1.0f, 220.0);
+    const auto x = renderUpd933 (3, 0, 0.0f, 220.0);
     CHECK (rms (x) > 0.1);
     CHECK (bin (x, 440.0) < 0.05);        // minimal 2nd harmonic = clean sine
 }
@@ -155,7 +155,7 @@ TEST_CASE (upd933_dcw_zero_double_sine_is_pure)
 TEST_CASE (upd933_saw_has_harmonics)
 {
     // Wave 0 (saw) with high DCW should be bright
-    const auto x = renderUpd933 (0, 0, 0.99f, 1.0f, 220.0);
+    const auto x = renderUpd933 (0, 0, 0.99f, 220.0);
     CHECK (bin (x, 220.0) > 0.05);        // fundamental present
     CHECK (bin (x, 440.0) > 0.02);        // 2nd harmonic present
     CHECK (rms (x) > 0.1);
@@ -164,9 +164,9 @@ TEST_CASE (upd933_saw_has_harmonics)
 TEST_CASE (upd933_window_functions_modify_output)
 {
     // Same waveform with and without window should differ
-    const auto noWin = renderUpd933 (0, 0, 0.5f, 1.0f, 220.0);
-    const auto rampWin = renderUpd933 (0, 1, 0.5f, 1.0f, 220.0);
-    const auto triWin = renderUpd933 (0, 2, 0.5f, 1.0f, 220.0);
+    const auto noWin = renderUpd933 (0, 0, 0.5f, 220.0);
+    const auto rampWin = renderUpd933 (0, 1, 0.5f, 220.0);
+    const auto triWin = renderUpd933 (0, 2, 0.5f, 220.0);
 
     CHECK (rms (noWin) > 0.01);
     CHECK (rms (rampWin) > 0.001);        // windowed still makes sound
@@ -183,21 +183,9 @@ TEST_CASE (upd933_window_functions_modify_output)
     CHECK (diffTri > 1.0);
 }
 
-TEST_CASE (upd933_volume_curve_is_exponential)
-{
-    // Half volume should be quieter than full, but not half as loud (exponential)
-    const auto full = renderUpd933 (0, 0, 0.5f, 1.0f, 220.0);
-    const auto half = renderUpd933 (0, 0, 0.5f, 0.5f, 220.0);
-    const auto zero = renderUpd933 (0, 0, 0.5f, 0.0f, 220.0);
-
-    CHECK (rms (full) > rms (half));
-    CHECK (rms (half) > 0.001);
-    CHECK_NEAR (rms (zero), 0.0, 1.0e-6);
-}
-
 TEST_CASE (upd933_frequency_is_accurate)
 {
-    const auto x = renderUpd933 (3, 0, 0.0f, 1.0f, 100.0);  // double sine at 100 Hz
+    const auto x = renderUpd933 (3, 0, 0.0f, 100.0);  // double sine at 100 Hz
     CHECK (bin (x, 100.0) > bin (x, 95.0));
     CHECK (bin (x, 100.0) > bin (x, 105.0));
 }
@@ -212,7 +200,7 @@ TEST_CASE (upd933_dcw_sweep_no_nan_and_bounded)
     for (int i = 0; i < (int) sr; ++i)
     {
         const float dcw = (float) i / (float) sr;
-        const float v = osc.process (110.0, 0, 0, 0, dcw, 1.0f);
+        const float v = osc.process (110.0, 0, 0, 0, dcw);
         CHECK (! std::isnan (v));
         CHECK (! std::isinf (v));
         maxAmp = std::max (maxAmp, (double) std::abs (v));
@@ -231,13 +219,13 @@ TEST_CASE (upd933_low_dcw_is_continuous)
 
     // Prime previous with the first sample to avoid counting the initial
     // transition from silence as a discontinuity.
-    float previous = osc.process (110.0, 0, 0, 0, 0.0f, 1.0f);
+    float previous = osc.process (110.0, 0, 0, 0, 0.0f);
     double maxJump = 0.0;
 
     for (int i = 1; i < (int) (sr * 0.7); ++i)
     {
         const float dcw = 0.7f * (float) i / (float) (sr * 0.7);
-        const float v = osc.process (110.0, 0, 0, 0, dcw, 1.0f);
+        const float v = osc.process (110.0, 0, 0, 0, dcw);
         CHECK (! std::isnan (v));
         maxJump = std::max (maxJump, (double) std::abs (v - previous));
         previous = v;
@@ -266,10 +254,8 @@ TEST_CASE (engine_upd933_mode_produces_sound)
     cz101::Patch p;
     p.useUpd933 = true;
     p.line1.wave = 0;       // SAW
-    p.line1.level = 99;
     p.line1.window = 0;
     p.line2.wave = 3;       // DOUBLE SINE
-    p.line2.level = 50;
     p.line2.window = 0;
     p.dcaAttack = 99; p.dcaDecay = 99; p.dcaSustain = 99; p.dcaRelease = 99;
     engine.setPatch (p);
@@ -479,8 +465,7 @@ TEST_CASE (engine_held_note_responds_to_parameter_changes)
     p.dcwValue = 0;       // start with pure sine
     p.dcwAttack = 0; p.dcwDecay = 0; p.dcwSustain = 0; p.dcwEnd = 0;
     p.line1.wave = 0;
-    p.line1.level = 99;
-    p.line2.level = 0;    // mute line 2 for isolated measurement
+    p.lineSelect = 0;  // line 1 only: mutes line 2 for isolated measurement
     engine.setPatch (p);
     engine.setMasterLevel (0.8f);
     engine.noteOn (60, 1.0f);

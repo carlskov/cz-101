@@ -18,10 +18,8 @@ struct ParamInfo
 constexpr ParamInfo paramInfo[] =
 {
     { pid::line1Wave,     "Line 1 Wave",    0,   7,  0 },
-    { pid::line1Level,    "Line 1 Level",   0,  99, 99 },
     { pid::line1Window,   "Line 1 Window",  0,   7,  0 },
     { pid::line2Wave,     "Line 2 Wave",    0,   7,  1 },
-    { pid::line2Level,    "Line 2 Level",   0,  99, 99 },
     { pid::line2Window,   "Line 2 Window",  0,   7,  0 },
     { pid::resonance,     "Resonance",      0,   1,  0 },
     { pid::oscMode,       "Osc Mode",       0,   1,  1 },
@@ -116,10 +114,8 @@ juce::String Parameters::paramId (int id)
     switch (id)
     {
         case pid::line1Wave:     return "line1_wave";
-        case pid::line1Level:    return "line1_level";
         case pid::line1Window:   return "line1_window";
         case pid::line2Wave:     return "line2_wave";
-        case pid::line2Level:    return "line2_level";
         case pid::line2Window:   return "line2_window";
         case pid::resonance:     return "resonance";
         case pid::oscMode:       return "osc_mode";
@@ -220,10 +216,8 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
 {
     Patch p;
     p.line1.wave    = getInt (state, pid::line1Wave);
-    p.line1.level   = getInt (state, pid::line1Level);
     p.line1.window  = getInt (state, pid::line1Window);
     p.line2.wave    = getInt (state, pid::line2Wave);
-    p.line2.level   = getInt (state, pid::line2Level);
     p.line2.window  = getInt (state, pid::line2Window);
     p.resonance     = getInt (state, pid::resonance) != 0;
     p.useUpd933     = getInt (state, pid::oscMode) != 0;
@@ -364,10 +358,8 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     };
 
     set (pid::line1Wave, p.line1.wave);
-    set (pid::line1Level, p.line1.level);
     set (pid::line1Window, p.line1.window);
     set (pid::line2Wave, p.line2.wave);
-    set (pid::line2Level, p.line2.level);
     set (pid::line2Window, p.line2.window);
     set (pid::resonance, p.resonance ? 1 : 0);
     set (pid::oscMode, p.useUpd933 ? 1 : 0);

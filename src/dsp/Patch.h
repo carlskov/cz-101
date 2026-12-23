@@ -22,15 +22,14 @@ struct Patch
     struct Line
     {
         int wave = 0;    // mathematical: 0-2 (saw/sqr/pls); uPD933: 0-7 (chip case, identity with patch code)
-        int level = 99;  // 0..99 wave level
         int dcw = 0;     // 0..99 phase distortion
         int window = 0;  // 0..7 window function (uPD933 mode only)
         int wave2 = 0;   // second waveform for cycle alternation (uPD933 mode)
         bool wave2Present = false; // true = alternate wave/wave2 each cycle (hardware bit)
     };
 
-    Line line1 { 0, 99, 0, 0 };
-    Line line2 { 1, 99, 0, 0 };
+    Line line1 { 0, 0, 0 };
+    Line line2 { 1, 0, 0 };
     bool resonance = false;
     bool useUpd933 = true;   // true = uPD933 chip model (default), false = mathematical approximation
 

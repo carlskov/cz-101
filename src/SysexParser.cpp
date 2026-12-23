@@ -289,7 +289,6 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.line1.wave = std::clamp (ld.wave1, 0, 7);
         out.line1.wave2 = std::clamp (ld.wave2, 0, 7);
         out.line1.wave2Present = ld.wave2Present;
-        out.line1.level = 99;
         out.line1.window = std::clamp (ld.window, 0, 7);
 
         // Fill 8-stage envelope data (native hardware format).
@@ -334,7 +333,6 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.line2.wave = std::clamp (ld.wave1, 0, 7);
         out.line2.wave2 = std::clamp (ld.wave2, 0, 7);
         out.line2.wave2Present = ld.wave2Present;
-        out.line2.level = 99;
         out.line2.window = std::clamp (ld.window, 0, 7);
 
         // Fill line 2's independent 8-stage envelope data.

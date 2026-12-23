@@ -1,4 +1,5 @@
 #include "dsp/Upd933Oscillator.h"
+#include "dsp/EnvelopeGenerator8.h"
 
 #include <cmath>
 #include <cstdio>
@@ -227,41 +228,38 @@ int main()
             errors += mismatches;
     }
 
-    // ---- 4. Volume curve comparison ----
-    printf ("\n4. Volume curve (512 steps)...\n");
+    // ---- 4. DCA volume curve comparison ----
+    printf ("\n4. DCA volume curve (512 steps)...\n");
     {
-        // MAME: volume[i] = 4096 * 2^(i/511) for i in 1..511, volume[0] = 0
-        // Used as: sample = (sample * volume[i]) >> 12, then sample -= volume[i] / 2
-        // Effective AC gain: volume[i] / 4096 = 2^(i/511)
+        // MAME upd933.cpp: m_volume[i] = pow(2 << 12, i / 0x1ff) = 2^(13*i/511)
+        // for i in 1..511, m_volume[0] = 0. Applied as
+        //   sample = (sample * m_volume[i]) >> 12
+        // so the gain vs the raw waveform sample is m_volume[i] / 4096
+        //   = 2^(13*i/511 - 12). The DCA envelope drives the table index
+        // (index = m_current >> 16 = level byte * 4 at target).
         //
-        // Ours: volumeCurve(vol) = 2^(vol - 1) for vol in 0..1
-        // At vol = i/511: 2^(i/511 - 1) = 2^(i/511) / 2
-        //
-        // These differ by a factor of 2. MAME's gain at max is 2.0 (2^(511/511)).
-        // Ours at max is 1.0 (2^(1-1)).
-        // This is an intentional normalization difference — ours maps 0..1 to 0..1,
-        // MAME maps 0..511 to 0..2 (with DC centering subtracted separately).
+        // EnvelopeGenerator8::dcaGainForIndex implements exactly this curve;
+        // the oscillator applies no volume of its own (the old per-line
+        // volumeCurve mis-read pow(2<<12, i/511) as 4096*2^(i/511) and has
+        // been removed along with the non-hardware Line Level knobs).
 
         int mismatches = 0;
-        for (int i = 1; i < 512; ++i)
+        for (int i = 0; i < 512; ++i)
         {
-            const double mameGain = std::pow (2.0, (double) i / 511.0);  // 2^(i/511)
-            const float ourVol = (float) i / 511.0f;
-            const float ourGain = cz101::Upd933Oscillator::volumeCurve (ourVol);
+            const double expected = i == 0 ? 0.0
+                : std::pow (2.0, 13.0 * (double) i / 511.0 - 12.0);
+            const double actual = cz101::EnvelopeGenerator8::dcaGainForIndex (i);
 
-            // Our gain should be mameGain / 2 (different normalization)
-            const double expectedOur = mameGain / 2.0;
-            if (std::abs ((double) ourGain - expectedOur) > 0.001)
+            if (std::abs (actual - expected) > 1.0e-9 * (1.0 + std::abs (expected)))
             {
                 if (mismatches < 5)
-                    printf ("  i=%d: mame_gain=%.4f ours=%.4f expected=%.4f\n",
-                            i, mameGain, ourGain, expectedOur);
+                    printf ("  i=%d: mame_gain=%.6f ours=%.6f\n", i, expected, actual);
                 ++mismatches;
             }
             ++total;
         }
         if (mismatches == 0)
-            printf ("  OK — matches MAME with 2x normalization difference (intentional)\n");
+            printf ("  OK — dcaGainForIndex matches MAME m_volume/4096 exactly\n");
         else
         {
             printf ("  FAIL — %d mismatches\n", mismatches);

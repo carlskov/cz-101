@@ -15,10 +15,8 @@ enum
 {
     // The two oscillator lines (the eight waveforms are built from these)
     line1Wave = 0,      // 0-7: SAW, SQR, PLS, DBL, S/P, RES1, RES2, RES3
-    line1Level,         // 0..99
     line1Window,        // 0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3
     line2Wave,          // 0-7: same 8 waveforms
-    line2Level,         // 0..99
     line2Window,        // 0-7: same window functions
     resonance,          // OFF / ON
     oscMode,            // MATH / uPD933

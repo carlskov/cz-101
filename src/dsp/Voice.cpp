@@ -4,23 +4,9 @@ namespace cz101
 {
 namespace
 {
-// Wave level: squared like the hardware's level controls, with a floor so a
-// line is never fully muted (the resonant shapes need a low level, not zero).
-float lineGain (int level) noexcept
-{
-    const float t = std::clamp (level / 99.0f, 0.0f, 1.0f);
-    return 0.2f + 0.8f * t * t;
-}
-
 float mixGain (int level) noexcept
 {
     return level <= 0 ? 0.0f : std::pow (std::clamp (level, 0, 99) / 99.0f, 1.5f);
-}
-
-// Normalize a 0-99 level to 0.0-1.0 for the uPD933 oscillator's volume curve.
-float upd933Volume (int level) noexcept
-{
-    return std::clamp (level / 99.0f, 0.0f, 1.0f);
 }
 
 // Chip-exact modulation gains in our float domain. `out` units are
@@ -377,11 +363,10 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
     if (patch.useUpd933)
     {
         // Each line is an independent uPD933 voice with its own waveform,
-        // window function, DCW amount, and volume.
+        // window function, and DCW amount. Volume comes only from the DCA
+        // envelope (the hardware has no per-line level control).
         const float dcwNorm1 = std::clamp (amount1 / 99.0f, 0.0f, 1.0f);
         const float dcwNorm2 = std::clamp (amount2 / 99.0f, 0.0f, 1.0f);
-        const float vol1 = upd933Volume (patch.line1.level);
-        const float vol2 = upd933Volume (patch.line2.level);
         // Dual-waveform alternation: the chip alternates wave[0]/wave[1] each
         // cycle (position bit 31). 1+1' mode: line 2 uses line 1's waveforms.
         const bool line2UsesLine1 = patch.lineSelect == 2;
@@ -405,11 +390,11 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         const int mod = paired ? patch.line1Mod : 0;
 
         auto renderLine = [&] (Upd933Oscillator& osc, double freq, int wa, int wb,
-                               int win, float dcwN, float vol, bool muted, float dcaGain) -> float
+                               int win, float dcwN, bool muted, float dcaGain) -> float
         {
             if (muted)
                 return 0.0f;
-            return osc.process (freq, wa, wb, win, dcwN, vol) * dcaGain;
+            return osc.process (freq, wa, wb, win, dcwN) * dcaGain;
         };
 
         // Pitch modulation, latched every 8 samples like the chip
@@ -433,11 +418,11 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
 
         float partner = 0.0f, modulated = 0.0f;
         {
-            partner = renderLine (upd933Osc1, freq1, w1a, w1b, win1, dcwNorm1, vol1,
+            partner = renderLine (upd933Osc1, freq1, w1a, w1b, win1, dcwNorm1,
                                   muteLine1, smoothedGain);
             updatePm (partner);
             const double f = freq2 * std::pow (2.0, (double) pmSemitones / 12.0);
-            modulated = renderLine (upd933Osc2, f, w2a, w2b, win2, dcwNorm2, vol2,
+            modulated = renderLine (upd933Osc2, f, w2a, w2b, win2, dcwNorm2,
                                     muteLine2, smoothedGainLine2);
         }
 
@@ -452,12 +437,9 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
     {
         using W = PhaseDistortionOscillator::Wave;
         const auto wave1 = static_cast<W> (std::clamp (patch.line1.wave, 0, 2));
-        const float gain1 = lineGain (patch.line1.level);
-        const float gain2 = lineGain (patch.line2.level);
-
-        l1 = muteLine1 ? 0.0f : osc1.process (freq1, amount1, wave1, gain1, sampleRate);
+        l1 = muteLine1 ? 0.0f : osc1.process (freq1, amount1, wave1, 1.0f, sampleRate);
         osc2.setAmount (amount2);
-        l2 = muteLine2 ? 0.0f : osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
+        l2 = muteLine2 ? 0.0f : osc2.processAtCarrierPhase (1.0f, freq2, sampleRate);
 
         const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
         l1 *= resonanceScale * PhaseDistortionOscillator::waveGain (wave1);

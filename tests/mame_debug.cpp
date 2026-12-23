@@ -76,7 +76,7 @@ int main()
     const double freq = 442.0;  // Match MAME note 62
     for (int i = 0; i < 40; ++i)
     {
-        const float s = osc.process (freq, 0, 0, 0, 0.0f, 100.0f / 127.0f);
+        const float s = osc.process (freq, 0, 0, 0, 0.0f);
         printf ("  [%2d] %+.6f\n", i, s);
     }
 

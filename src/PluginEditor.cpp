@@ -86,8 +86,8 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     dcaDisplay = std::make_unique<DcaEnvelopeDisplay> (proc);
     panelEnvelope.addAndMakeVisible (*dcaDisplay);
 
-    const std::array<int, 15> toneIds { pid::line1Wave, pid::line1Level, pid::line1Window,
-                                        pid::line2Wave, pid::line2Level, pid::line2Window,
+    const std::array<int, 13> toneIds { pid::line1Wave, pid::line1Window,
+                                        pid::line2Wave, pid::line2Window,
                                         pid::resonance, pid::oscMode,
                                         pid::dcwValue, pid::dcwAttack, pid::dcwDecay,
                                         pid::dcwSustain, pid::dcwRelease, pid::dcwEnd,
@@ -273,7 +273,7 @@ void CZ101Editor::resized()
     panelMod.setBounds (body);
 
     // Panel 1 (TONE/DCW): reserve bottom space for the DCW visualization.
-    // 15 strips in 8 columns = 2 rows (8+7), leaving room for the display.
+    // 13 strips in 8 columns = 2 rows (8+5), leaving room for the display.
     {
         auto content = panelTone.getContentArea();
         const int displayHeight = juce::jlimit (50, 70, content.getHeight() / 3);
