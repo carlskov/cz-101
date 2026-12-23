@@ -323,24 +323,26 @@ bool SysexParser::loadFile (const std::string& path, Patch& out)
 
 const char* SysexParser::factoryPresetName (int index)
 {
-    // Factory preset names from the CZ-101 operation manual
+    // ROM factory preset names from the CZ-101 operation manual.
+    // These are the read-only PRESET sounds (program 00-0F), extracted
+    // from preset_patch_rom.bin in ajxs/casio_cz101_rom_disassembly.
     static const char* names[] = {
-        "Polygon",      // 1
-        "Stress",       // 2
-        "Cosmo",        // 3
-        "Fantasy",      // 4
-        "Synth Brass",  // 5
-        "Planet",       // 6
-        "Sine Lead",    // 7
-        "Distortion",   // 8
-        "Metallic",     // 9
-        "Vibraphone",   // 10
-        "Xylophone",    // 11
-        "Bright EP",    // 12
-        "Synchro",      // 13
-        "Wind",         // 14
-        "Star Dust",    // 15
-        "Sweep Pad",    // 16
+        "Brass Ens 1",       // 1
+        "Trumpet",           // 2
+        "Fantastic Piano",   // 3
+        "String Ens 1",      // 4
+        "Elec. Piano",       // 5
+        "Elec. Organ",       // 6
+        "Fantastic Sound",   // 7
+        "Synth. Bass",       // 8
+        "Brass Ens 2",       // 9
+        "Vibraphone",        // 10
+        "Crispy Xylophone",  // 11
+        "Synth. Strings",    // 12
+        "Funky Clavi.",      // 13
+        "Carillon",          // 14
+        "Fantastic Sound 2", // 15
+        "Steel Drum",        // 16
     };
 
     if (index >= 0 && index < 16)

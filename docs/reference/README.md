@@ -13,12 +13,24 @@ docs/reference/
 │   └── cz101_service_notes.pdf       (2.9 MB) — Schematics, CPU/sound chip
 │                                            documentation, calibration
 ├── sysex/
-│   ├── cz101-factory/                — Actual CZ-101 factory presets
-│   │   ├── Internal01-16.syx         (264 bytes each) — 16 internal presets
-│   │   ├── Preset02 [Trumpet].syx    — Named cartridge presets
+│   ├── rom-factory/                  — ACTUAL ROM factory presets (used by plugin)
+│   │   ├── preset_patch_rom.bin      (2048 bytes) — Raw ROM data: 16 patches x 128 bytes
+│   │   │                               Source: ajxs/casio_cz101_rom_disassembly
+│   │   │                               (BINCLUDEd at patch_rom_preset_6000 in firmware)
+│   │   └── ROM01-16_*.syx            (264 bytes each) — Converted to sysex format
+│   │                                   Names from CZ-101 operation manual:
+│   │                                   Brass Ens 1, Trumpet, Fantastic Piano, String Ens 1,
+│   │                                   Elec. Piano, Elec. Organ, Fantastic Sound, Synth. Bass,
+│   │                                   Brass Ens 2, Vibraphone, Crispy Xylophone, Synth. Strings,
+│   │                                   Funky Clavi., Carillon, Fantastic Sound 2, Steel Drum
+│   ├── cz101-factory/                — Third-party internal RAM dumps (NOT ROM presets)
+│   │   ├── Internal01-16.syx         (264 bytes each) — User RAM bank dumps (program 20-2F)
+│   │   │                               Source: polynominal.com free sample pack
+│   │   │                               WARNING: These are NOT the ROM factory presets.
+│   │   │                               Kept for reference only — not loaded by the plugin.
+│   │   ├── Preset02 [Trumpet].syx    — Named presets (different data from Internal files)
 │   │   ├── Preset03 [Violin].syx
 │   │   ├── Preset10 [Vibraphone].syx
-│   │   ├── Preset11 [Crispy Xylophone].syx
 │   │   └── DUMPREQ.syx               — Dump request message
 │   └── CZ-230S/                      — 99 presets compatible with CZ-101
 │       ├── presets/*.syx             — Individual patch files
@@ -32,6 +44,20 @@ docs/reference/
 ├── upd933_tables.cpp                 — Table generation code
 └── upd933_cosine.hex                 — The 2048-entry cosine table
 ```
+
+## CZ-101 Memory Banks (from official sysex spec)
+
+The CZ-101 has three separate patch banks:
+
+| Program # | Bank | Type | Access |
+|-----------|------|------|--------|
+| 00-0F | Preset sounds 1-16 | ROM | Read-only — **the actual factory presets** |
+| 20-2F | Internal sounds 1-16 | RAM | User-writable |
+| 40-4F | Cartridge sounds 1-16 | Cartridge | Optional RAM cartridge |
+
+The plugin loads the **ROM preset bank** (program 00-0F) extracted from
+`preset_patch_rom.bin` in the ajxs/casio_cz101_rom_disassembly repo.
+This file is `BINCLUDE`d directly into the firmware ROM at `patch_rom_preset_6000`.
 
 ## Sysex Patch Format (264 bytes)
 
