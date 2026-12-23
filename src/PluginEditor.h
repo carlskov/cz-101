@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "ui/Controls.h"
+#include "ui/DcaEnvelopeDisplay.h"
 #include "ui/LegendButton.h"
 #include "ui/LookAndFeel.h"
 #include "ui/ScopeComponent.h"
@@ -34,13 +35,14 @@ private:
 
     std::unique_ptr<ProgramSelector> programSelector;
     std::unique_ptr<ScopeComponent> scope;
-    std::unique_ptr<WaveformDisplay> waveformDisplay;
 
     SectionPanel panelTone { "1   TONE  /  DCW  /  DCA" };
     std::array<std::unique_ptr<ParameterStrip>, 13> toneStrips;
+    std::unique_ptr<WaveformDisplay> dcwDisplay;
 
     SectionPanel panelEnvelope { "2   DCW  /  DCA  ENVELOPES" };
     std::array<std::unique_ptr<ParameterStrip>, 6> envelopeStrips;
+    std::unique_ptr<DcaEnvelopeDisplay> dcaDisplay;
 
     SectionPanel panelMod { "3   VIBRATO  /  MOD  /  TUNE" };
     std::array<std::unique_ptr<ParameterStrip>, 9> modStrips;

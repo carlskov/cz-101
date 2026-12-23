@@ -19,11 +19,14 @@ constexpr int stripMaxHeight    = 68;
 
 /** Lays a panel's strips out on a rows x columns grid. Strips keep a sane,
     fixed-ish height (centred in their cell) so shrinking or growing the
-    window never crushes or grotesquely stretches them. */
+    window never crushes or grotesquely stretches them.
+    Pass areaOverride to lay out within a sub-region (e.g. reserving space
+    for a visualization display). */
 template <typename Strips>
-void layoutStrips (SectionPanel& panel, Strips& strips, int columnsPerRow)
+void layoutStrips (SectionPanel& panel, Strips& strips, int columnsPerRow,
+                   juce::Rectangle<int> areaOverride = {})
 {
-    const auto content = panel.getContentArea();
+    const auto content = areaOverride.isEmpty() ? panel.getContentArea() : areaOverride;
     const int count = (int) strips.size();
     const int rows = (count + columnsPerRow - 1) / columnsPerRow;
     const int cellW = content.getWidth() / columnsPerRow;
@@ -69,12 +72,17 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     scope = std::make_unique<ScopeComponent> (proc);
     addAndMakeVisible (*scope);
 
-    waveformDisplay = std::make_unique<WaveformDisplay> (proc);
-    addAndMakeVisible (*waveformDisplay);
-
     addAndMakeVisible (panelTone);
     addAndMakeVisible (panelEnvelope);
     addAndMakeVisible (panelMod);
+
+    // DCW visualization lives in the TONE panel (where DCW controls are)
+    dcwDisplay = std::make_unique<WaveformDisplay> (proc);
+    panelTone.addAndMakeVisible (*dcwDisplay);
+
+    // DCA envelope visualization lives in the ENVELOPES panel
+    dcaDisplay = std::make_unique<DcaEnvelopeDisplay> (proc);
+    panelEnvelope.addAndMakeVisible (*dcaDisplay);
 
     const std::array<int, 13> toneIds { pid::line1Wave, pid::line1Level, pid::line2Wave,
                                         pid::line2Level, pid::resonance, pid::oscMode,
@@ -180,16 +188,11 @@ void CZ101Editor::resized()
     initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
     panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
 
-    // Right side of header: waveform display + scope, split the available space
-    const int rightWidth = header.getWidth();
-    const int waveW = juce::jmin (280, juce::jmax (0, rightWidth / 2 - 4));
-    const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, rightWidth - waveW - 8));
+    // Right side of header: scope only (waveform displays moved to panels)
+    const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, header.getWidth() - 8));
 
     if (scopeW >= 100)
         scope->setBounds (header.removeFromRight (scopeW).withSizeKeepingCentre (scopeW, 40));
-
-    if (waveW >= 100)
-        waveformDisplay->setBounds (header.removeFromRight (waveW).withSizeKeepingCentre (waveW, 40));
 
     // Body: three equal section panels above a keyboard row.
     auto body = bounds.reduced (12, 0);
@@ -211,8 +214,25 @@ void CZ101Editor::resized()
     body.removeFromTop (gap);
     panelMod.setBounds (body);
 
-    layoutStrips (panelTone, toneStrips, 6);
-    layoutStrips (panelEnvelope, envelopeStrips, 3);
+    // Panel 1 (TONE/DCW): reserve bottom space for the DCW visualization.
+    // 13 strips in 7 columns = 2 rows (7+6), leaving room for the display.
+    {
+        auto content = panelTone.getContentArea();
+        const int displayHeight = juce::jlimit (50, 70, content.getHeight() / 3);
+        auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
+        layoutStrips (panelTone, toneStrips, 7, content);
+        dcwDisplay->setBounds (displayArea);
+    }
+
+    // Panel 2 (ENVELOPES): reserve bottom space for the DCA envelope display.
+    {
+        auto content = panelEnvelope.getContentArea();
+        const int displayHeight = juce::jlimit (50, 80, content.getHeight() / 3);
+        auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
+        layoutStrips (panelEnvelope, envelopeStrips, 3, content);
+        dcaDisplay->setBounds (displayArea);
+    }
+
     layoutStrips (panelMod, modStrips, 3);
 
     // Keyboard: stretch the keys so the visible range fills its row exactly.
