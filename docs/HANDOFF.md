@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `f149de0`)
+> Last updated: 2026-12-23 (commit `31ae5df`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -77,8 +77,10 @@ render window). Not caused by recent changes.
    loaded from ROM presets but can't be modified. (Partial mitigation: tweaking
    ADSR sliders now auto-switches to ADSR mode for that envelope.)
 
-5. **No window selection UI.** The uPD933 code supports 8 window functions
-   but no UI control exists. Hardware combines 5 waves × 8 windows.
+5. **~~No window selection UI.~~ FIXED.** Line 1 and Line 2 Window
+   selectors (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3) added to
+   the TONE panel. Note: window functions are not exposed in CZ-101
+   sysex data — they default to 0 (---) for ROM presets.
 
 6. **Missing hardware controls:** portamento, bend range, octave range,
    line select (1, 2, 1+1', 1+2').
@@ -94,6 +96,7 @@ render window). Not caused by recent changes.
 
 | Commit | Change |
 |--------|--------|
+| `31ae5df` | **Window function selection UI** — line1Window/line2Window params (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3). Added to TONE panel (15 strips, 8-column layout). Not in sysex data — defaults to 0 for ROM presets. |
 | `f149de0` | **Line 2 independent envelopes** — dcaEnv8Line2/dcwEnv8Line2/dcoEnv8Line2 added to Patch. Voice now applies DCA/DCW/DCO per-line before mixing (hardware architecture). Sysex parser fills line 2 data from offset +57. ValueTree persistence as dca2/dcw2/dco2 nodes. |
 | `79c16d0` | **8-stage envelope visual display** — Envelope8Renderer.h shared helper. DCA/DCW displays show actual step data (rates, levels, sustain/end markers, step numbers) when 8-stage mode is active. Auto-switches to ADSR rendering when env8 is disabled. |
 | `8f9dcda` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
@@ -220,18 +223,15 @@ without adding APVTS parameters.
 
 ## Next Steps (Priority Order)
 
-1. **Window selection UI.** Add a window function selector (0-7) for each
-   line. The uPD933 oscillator already supports it.
-
-2. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
+1. **Full 8-stage editor.** Click steps to select, drag to edit rate/level.
    Set sustain point and end step.
 
-3. **Missing hardware controls:** portamento, bend range, octave range,
+2. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-4. **.syx file loading from disk.** Add a file browser button.
+3. **.syx file loading from disk.** Add a file browser button.
 
-5. **AB verification.** Compare output against real hardware recordings
+4. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
 
 ## Test Coverage
