@@ -142,12 +142,13 @@ public:
         return names[window & 7];
     }
 
-private:
     /** Piecewise-linear phase warping — the heart of CZ phase distortion.
 
         All eight algorithms are direct ports from upd933_ref.cpp update().
         pos is 0..0x7ff, pivot is 0..0x400, dcwHw is 0..0x400.
         Returns warped phase 0..0x7ff for cosine table lookup.
+
+        Public for testing against the MAME reference model.
     */
     static int warpPhase (int pos, int wave, int pivot, int dcwHw) noexcept
     {
@@ -212,7 +213,8 @@ private:
         return phase & 0x7ff;
     }
 
-    /** Window function computation. Returns 0..0x7ff (0 = no windowing). */
+    /** Window function computation. Returns 0..0x7ff (0 = no windowing).
+        Public for testing against the MAME reference model. */
     static int computeWindow (int pos, int window) noexcept
     {
         switch (window)
@@ -243,6 +245,7 @@ private:
 
         Hardware: volume[i] = 2^(12 + i/0x1ff) for i in 1..0x1ff, volume[0] = 0
         Normalized: 2^(i/0x1ff - 1) maps 0.0->0.0, 1.0->1.0
+        Public for testing against the MAME reference model.
     */
     static float volumeCurve (float vol) noexcept
     {
@@ -257,6 +260,7 @@ private:
 
         Hardware: cosine[i] = 0xfff * (1 - cos(2π*i/0x7ff)) / 2  (0..0xfff)
         Normalized: (cosine[i] - 0x800) / 0x800  (-1.0..+1.0)
+        Public for testing against the MAME reference model.
     */
     static const std::array<float, tableSize>& cosineTable()
     {
