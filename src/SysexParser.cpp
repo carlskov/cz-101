@@ -227,6 +227,23 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     // Use uPD933 mode for authentic waveform reproduction
     out.useUpd933 = true;
 
+    // Enable 8-stage hardware envelopes — this is the native CZ-101 format.
+    out.use8StageEnvelopes = true;
+
+    // Helper: copy parsed 8-step envelope data into Patch::Envelope8Data.
+    const auto copyEnv8 = [] (const Envelope& src, Patch::Envelope8Data& dst)
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            dst.steps[i].rate  = src.steps[static_cast<size_t> (i)].rate;
+            dst.steps[i].level = src.steps[static_cast<size_t> (i)].level;
+        }
+        dst.endStep = std::clamp (src.end, 0, 7);
+        dst.sustainStep = (src.sustain >= 0 && src.sustain <= dst.endStep)
+                          ? src.sustain : -1;
+        dst.enabled = true;
+    };
+
     // Line select: we always use both lines, but adjust levels based on mode
     // 0=line1 only, 1=line2 only, 2=1+1' (both same), 3=1+2' (both different)
     const bool useLine1 = preset.lineSelect == 0 || preset.lineSelect >= 2;
@@ -240,19 +257,24 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.line1.level = 99;
         out.line1.window = 0;
 
+        // Fill 8-stage envelope data (native hardware format).
+        copyEnv8 (ld.dca, out.dcaEnv8);
+        copyEnv8 (ld.dcw, out.dcwEnv8);
+        copyEnv8 (ld.dco, out.dcoEnv8);
+
+        // Also fill ADSR approximation as fallback (used when 8-stage is
+        // disabled, e.g. after the user tweaks an ADSR control).
         approxEnvelopeToADSR (ld.dca, out.dcaAttack, out.dcaDecay,
                               out.dcaSustain, out.dcaRelease);
         out.dcaKeyFollow = ld.dcaKeyFollow;
 
-        // DCW: use the first step's level as the base DCW value,
-        // and approximate the envelope as ADSR
         out.dcwValue = ld.dcw.steps[0].level;
         approxEnvelopeToADSR (ld.dcw, out.dcwAttack, out.dcwDecay,
                               out.dcwSustain, out.dcwRelease);
         out.dcwKeyFollow = ld.dcwKeyFollow;
         out.dcwEnd = ld.dcw.steps[static_cast<size_t> (ld.dcw.end)].level;
 
-        // DCO (pitch envelope) — simplified to our pitchEnv model
+        // DCO pitch env fallback
         if (ld.dco.end > 0 && ld.dco.steps[0].level > 0)
         {
             out.pitchEnv = ld.dco.steps[0].rate;

@@ -213,7 +213,86 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.modLevel      = getInt (state, pid::modLevel);
     p.noiseLevel    = getInt (state, pid::noiseLevel);
     p.detune        = getInt (state, pid::detune);
+
+    // ---- 8-stage envelope data (stored as ValueTree child node) -------
+    readEnvelope8 (state, p);
+
     return p;
+}
+
+namespace
+{
+    constexpr const char* env8NodeName = "env8";
+
+    void writeEnv8Node (juce::ValueTree& parent, const char* name, const Patch::Envelope8Data& env)
+    {
+        juce::ValueTree node (name);
+        node.setProperty ("enabled", env.enabled, nullptr);
+        node.setProperty ("endStep", env.endStep, nullptr);
+        node.setProperty ("sustainStep", env.sustainStep, nullptr);
+
+        for (int i = 0; i < 8; ++i)
+        {
+            node.setProperty ("rate" + juce::String (i), env.steps[i].rate, nullptr);
+            node.setProperty ("level" + juce::String (i), env.steps[i].level, nullptr);
+        }
+
+        // Replace existing child or add new one.
+        auto existing = parent.getChildWithName (name);
+        if (existing.isValid())
+            parent.removeChild (existing, nullptr);
+        parent.addChild (node, -1, nullptr);
+    }
+
+    void readEnv8Node (const juce::ValueTree& parent, const char* name, Patch::Envelope8Data& env)
+    {
+        auto node = parent.getChildWithName (name);
+        if (! node.isValid())
+        {
+            env.enabled = false;
+            return;
+        }
+
+        env.enabled = (bool) node.getProperty ("enabled", false);
+        env.endStep = (int) node.getProperty ("endStep", 7);
+        env.sustainStep = (int) node.getProperty ("sustainStep", -1);
+
+        for (int i = 0; i < 8; ++i)
+        {
+            env.steps[i].rate  = (int) node.getProperty ("rate" + juce::String (i), 0);
+            env.steps[i].level = (int) node.getProperty ("level" + juce::String (i), 0);
+        }
+    }
+}
+
+void Parameters::readEnvelope8 (const juce::AudioProcessorValueTreeState& state, Patch& p)
+{
+    auto env8 = state.state.getChildWithName (env8NodeName);
+    if (! env8.isValid())
+    {
+        p.use8StageEnvelopes = false;
+        return;
+    }
+
+    p.use8StageEnvelopes = (bool) env8.getProperty ("use8Stage", false);
+    readEnv8Node (env8, "dca", p.dcaEnv8);
+    readEnv8Node (env8, "dcw", p.dcwEnv8);
+    readEnv8Node (env8, "dco", p.dcoEnv8);
+}
+
+void Parameters::writeEnvelope8 (juce::AudioProcessorValueTreeState& state, const Patch& p)
+{
+    auto env8 = state.state.getChildWithName (env8NodeName);
+    if (! env8.isValid())
+    {
+        env8 = juce::ValueTree (env8NodeName);
+        state.state.addChild (env8, -1, nullptr);
+    }
+
+    env8.setProperty ("use8Stage", p.use8StageEnvelopes, nullptr);
+    writeEnv8Node (env8, "dca", p.dcaEnv8);
+    writeEnv8Node (env8, "dcw", p.dcwEnv8);
+    writeEnv8Node (env8, "dco", p.dcoEnv8);
 }
 
 void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& p)
@@ -252,6 +331,9 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::modLevel, p.modLevel);
     set (pid::noiseLevel, p.noiseLevel);
     set (pid::detune, p.detune);
+
+    // Persist 8-stage envelope data in the ValueTree.
+    writeEnvelope8 (state, p);
 }
 
 Parameters::Parameters (juce::AudioProcessor& processor)

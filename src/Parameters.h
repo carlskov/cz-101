@@ -47,6 +47,11 @@ public:
     void applyPatch (const Patch& patch) { applyPatch (apvts, patch); }
     static void applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& patch);
 
+    /** 8-stage envelope data persistence (stored as ValueTree child nodes,
+        not as APVTS parameters — avoids adding 100+ automatable params). */
+    static void readEnvelope8 (const juce::AudioProcessorValueTreeState& state, Patch& p);
+    static void writeEnvelope8 (juce::AudioProcessorValueTreeState& state, const Patch& p);
+
     static int getInt (const juce::AudioProcessorValueTreeState& state, int id);
 
     static juce::String paramId (int id);

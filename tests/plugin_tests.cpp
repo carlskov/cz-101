@@ -18,6 +18,16 @@ juce::AudioProcessorValueTreeState& apvts (cz101::CZ101Processor& p) { return p.
 
 bool patchesEqual (const Patch& a, const Patch& b)
 {
+    const auto env8Equal = [] (const Patch::Envelope8Data& x, const Patch::Envelope8Data& y)
+    {
+        if (x.enabled != y.enabled || x.endStep != y.endStep || x.sustainStep != y.sustainStep)
+            return false;
+        for (int i = 0; i < 8; ++i)
+            if (x.steps[i].rate != y.steps[i].rate || x.steps[i].level != y.steps[i].level)
+                return false;
+        return true;
+    };
+
     return a.line1.wave == b.line1.wave && a.line1.level == b.line1.level
         && a.line2.wave == b.line2.wave && a.line2.level == b.line2.level
         && a.resonance == b.resonance
@@ -31,7 +41,11 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.vibratoWave == b.vibratoWave
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
-        && a.detune == b.detune;
+        && a.detune == b.detune
+        && a.use8StageEnvelopes == b.use8StageEnvelopes
+        && env8Equal (a.dcaEnv8, b.dcaEnv8)
+        && env8Equal (a.dcwEnv8, b.dcwEnv8)
+        && env8Equal (a.dcoEnv8, b.dcoEnv8);
 }
 
 /** A patch with every value away from its default, for round-trip checks. */
@@ -48,6 +62,34 @@ Patch examplePatch()
     p.vibrato = 23;    p.vibratoDelay = 61; p.vibratoWave = 1;
     p.pitchEnv = 44;   p.pitchEnvDir = 1;
     p.modLevel = 37;   p.noiseLevel = 12;  p.detune = 63;
+
+    // 8-stage envelope data
+    p.use8StageEnvelopes = true;
+    p.dcaEnv8.enabled = true;
+    p.dcaEnv8.endStep = 5;
+    p.dcaEnv8.sustainStep = 2;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcaEnv8.steps[i].rate  = 10 + i * 11;
+        p.dcaEnv8.steps[i].level = 90 - i * 10;
+    }
+    p.dcwEnv8.enabled = true;
+    p.dcwEnv8.endStep = 4;
+    p.dcwEnv8.sustainStep = 1;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcwEnv8.steps[i].rate  = 80 - i * 9;
+        p.dcwEnv8.steps[i].level = 20 + i * 8;
+    }
+    p.dcoEnv8.enabled = true;
+    p.dcoEnv8.endStep = 3;
+    p.dcoEnv8.sustainStep = -1;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcoEnv8.steps[i].rate  = 50 + i * 5;
+        p.dcoEnv8.steps[i].level = 60 + i * 3;
+    }
+
     return p;
 }
 

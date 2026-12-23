@@ -55,6 +55,30 @@ struct Patch
     int modLevel = 0;       // 0 = off, else ring modulation depth
     int noiseLevel = 0;     // 0 = off, else noise level
     int detune = 50;        // 0..99, 50 = in tune
+
+    // ---- 8-stage hardware envelopes ---------------------------------------
+    // The real CZ-101 uses 8-step Rate/Level envelopes, not ADSR. When
+    // use8StageEnvelopes is true, these take priority over the ADSR fields
+    // above. ROM factory presets populate these from the sysex data.
+    struct Envelope8Data
+    {
+        struct Step
+        {
+            int rate  = 0;   // 0-99 slope angle (99 = fastest)
+            int level = 0;   // 0-99 target level
+        };
+
+        Step steps[8];
+        int endStep = 7;      // 0-7: last active step
+        int sustainStep = -1; // -1 = none, 0-7 = hold here until note-off
+        bool enabled = false; // true = use 8-stage, false = use ADSR fallback
+    };
+
+    Envelope8Data dcaEnv8;   // DCA (amplitude) envelope, line 1
+    Envelope8Data dcwEnv8;   // DCW (timbre) envelope, line 1
+    Envelope8Data dcoEnv8;   // DCO (pitch) envelope, line 1
+
+    bool use8StageEnvelopes = false;  // master switch: true = use Envelope8Data
 };
 
 namespace pitchmath

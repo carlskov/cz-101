@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EnvelopeGenerator.h"
+#include "EnvelopeGenerator8.h"
 #include "Lfo.h"
 #include "Patch.h"
 #include "PhaseDistortionOscillator.h"
@@ -35,8 +36,19 @@ public:
     /** Adds one sample to `outMono` and advances the envelopes. */
     void renderInto (float& outMono) noexcept;
 
-    bool isActive() const noexcept { return dca.getStage() != EnvelopeGenerator::Stage::Idle; }
-    bool isReleasing() const noexcept { return dca.isReleasing(); }
+    bool isActive() const noexcept
+    {
+        if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
+            return ! dca8.isIdle();
+        return dca.getStage() != EnvelopeGenerator::Stage::Idle;
+    }
+
+    bool isReleasing() const noexcept
+    {
+        if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
+            return dca8.isReleasing();
+        return dca.isReleasing();
+    }
     bool isHeld() const noexcept { return held; }
     int getNote() const noexcept { return note; }
     uint64_t getStartOrder() const noexcept { return startOrder; }
@@ -50,6 +62,9 @@ private:
 
     EnvelopeGenerator dca;
     EnvelopeGenerator dcw;
+    EnvelopeGenerator8 dca8;   // 8-stage DCA (used when patch.use8StageEnvelopes)
+    EnvelopeGenerator8 dcw8;   // 8-stage DCW
+    EnvelopeGenerator8 dco8;   // 8-stage DCO (pitch)
     Lfo vibrato;
     WhiteNoise noise;
 

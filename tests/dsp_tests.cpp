@@ -1,11 +1,13 @@
 #include "Test.h"
 
 #include "dsp/EnvelopeGenerator.h"
+#include "dsp/EnvelopeGenerator8.h"
 #include "dsp/Lfo.h"
 #include "dsp/PhaseDistortionOscillator.h"
 #include "dsp/Upd933Oscillator.h"
 #include "dsp/SynthEngine.h"
 #include "SysexParser.h"
+#include "PresetManager.h"
 
 namespace
 {
@@ -603,4 +605,163 @@ TEST_CASE (sysex_parser_factory_presets_produce_valid_patches)
     CHECK (patch.dcaAttack >= 0 && patch.dcaAttack <= 99);
     CHECK (patch.dcaSustain >= 0 && patch.dcaSustain <= 99);
     CHECK (patch.vibratoWave >= 0 && patch.vibratoWave <= 3);
+}
+
+//==============================================================================
+TEST_CASE (envelope8_plays_through_steps_to_end)
+{
+    cz101::EnvelopeGenerator8 env;
+    env.setSampleRate (48000.0);
+
+    cz101::EnvelopeGenerator8::Step steps[8];
+    // Simple ascending envelope: each step targets a higher level.
+    for (int i = 0; i < 8; ++i)
+    {
+        steps[i].rate  = 99.0f;  // fastest rate
+        steps[i].level = (float) (i + 1) * 12.0f;  // 12, 24, 36, ... 96
+    }
+
+    env.setSteps (steps, 7, -1);  // end at step 7, no sustain
+    env.start();
+
+    CHECK (! env.isIdle());
+
+    // Run for enough samples to complete all steps (fast rate = short time).
+    float lastValue = 0.0f;
+    for (int i = 0; i < 48000; ++i)  // 1 second
+    {
+        lastValue = env.process();
+        CHECK (lastValue >= 0.0f && lastValue <= 1.0f);
+    }
+
+    // After 1 second at rate 99, should have reached the final level.
+    CHECK (env.isIdle());
+    CHECK (lastValue > 0.9f);  // close to step 7's level (96/99)
+}
+
+TEST_CASE (envelope8_sustain_holds_until_release)
+{
+    cz101::EnvelopeGenerator8 env;
+    env.setSampleRate (48000.0);
+
+    cz101::EnvelopeGenerator8::Step steps[8];
+    for (int i = 0; i < 8; ++i)
+    {
+        steps[i].rate  = 99.0f;
+        steps[i].level = (float) (i + 1) * 12.0f;
+    }
+
+    env.setSteps (steps, 7, 2);  // sustain at step 2
+    env.start();
+
+    // Run past the sustain point.
+    float sustainValue = 0.0f;
+    for (int i = 0; i < 24000; ++i)  // 0.5 second
+        sustainValue = env.process();
+
+    // Should be holding at sustain step 2's level (36/99).
+    CHECK (env.isSustaining());
+    const float expectedSustain = 36.0f / 99.0f;
+    CHECK (std::abs (sustainValue - expectedSustain) < 0.05f);
+
+    // Hold for another 0.5 second — value should not change.
+    for (int i = 0; i < 24000; ++i)
+        sustainValue = env.process();
+    CHECK (std::abs (sustainValue - expectedSustain) < 0.05f);
+
+    // Release — should continue to end step.
+    env.release();
+    CHECK (env.isReleasing());
+
+    for (int i = 0; i < 48000; ++i)
+        sustainValue = env.process();
+
+    CHECK (env.isIdle());
+}
+
+TEST_CASE (envelope8_rate_controls_speed)
+{
+    // Fast rate should reach target faster than slow rate.
+    const auto timeToReach = [] (float rate)
+    {
+        cz101::EnvelopeGenerator8 env;
+        env.setSampleRate (48000.0);
+
+        cz101::EnvelopeGenerator8::Step steps[8];
+        for (int i = 0; i < 8; ++i)
+        {
+            steps[i].rate  = rate;
+            steps[i].level = 99.0f;
+        }
+
+        env.setSteps (steps, 0, -1);  // single step to full level
+        env.start();
+
+        for (int i = 0; i < 48000 * 10; ++i)  // up to 10 seconds
+        {
+            if (env.process() >= 0.99f)
+                return i;
+        }
+        return 48000 * 10;
+    };
+
+    const int fastSamples = timeToReach (99.0f);
+    const int slowSamples = timeToReach (10.0f);
+
+    CHECK (fastSamples < slowSamples);
+    CHECK (fastSamples < 48000);  // fast: under 1 second
+}
+
+TEST_CASE (envelope8_zero_level_change_is_instant)
+{
+    cz101::EnvelopeGenerator8 env;
+    env.setSampleRate (48000.0);
+
+    cz101::EnvelopeGenerator8::Step steps[8];
+    // All steps target level 0 — same as the starting level.
+    // Every transition is zero-change, so the envelope should finish instantly.
+    for (int i = 0; i < 8; ++i)
+    {
+        steps[i].rate  = 50.0f;
+        steps[i].level = 0.0f;
+    }
+
+    env.setSteps (steps, 7, -1);
+    env.start();
+
+    // First process should jump through all steps instantly (no level change).
+    const float v = env.process();
+    CHECK (std::abs (v) < 0.01f);
+    CHECK (env.isIdle());
+}
+
+TEST_CASE (rom_presets_have_8stage_envelopes_enabled)
+{
+    // Verify that ROM factory presets loaded via the sysex parser have
+    // 8-stage envelope data enabled.
+    const auto& programs = cz101::PresetManager::factoryPrograms();
+
+    int romPresetCount = 0;
+    for (const auto& prog : programs)
+    {
+        if (prog.category == "HW FACTORY")
+        {
+            ++romPresetCount;
+            CHECK (prog.patch.use8StageEnvelopes);
+            CHECK (prog.patch.dcaEnv8.enabled);
+            CHECK (prog.patch.dcwEnv8.enabled);
+
+            // Verify step data is in valid ranges.
+            for (int i = 0; i < 8; ++i)
+            {
+                CHECK (prog.patch.dcaEnv8.steps[i].rate >= 0);
+                CHECK (prog.patch.dcaEnv8.steps[i].rate <= 99);
+                CHECK (prog.patch.dcaEnv8.steps[i].level >= 0);
+                CHECK (prog.patch.dcaEnv8.steps[i].level <= 99);
+            }
+            CHECK (prog.patch.dcaEnv8.endStep >= 0 && prog.patch.dcaEnv8.endStep <= 7);
+        }
+    }
+
+    CHECK (romPresetCount == 16);
 }
