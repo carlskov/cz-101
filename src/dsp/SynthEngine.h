@@ -28,8 +28,10 @@ public:
     void prepare (double sampleRate) noexcept;
     void reset() noexcept;
 
-    /** Stores the patch; new notes pick it up (held notes are not disturbed). */
-    void setPatch (const Patch& newPatch) noexcept { patch = newPatch; }
+    /** Stores the patch and forwards it to all active voices, so parameter
+        changes take effect on held notes (matching the real CZ-101, where the
+        CPU continuously scans the panel and updates the sound chip registers). */
+    void setPatch (const Patch& newPatch) noexcept;
     const Patch& getPatch() const noexcept { return patch; }
 
     void noteOn (int midiNote, float velocity) noexcept;

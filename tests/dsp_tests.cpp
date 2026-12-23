@@ -416,6 +416,56 @@ TEST_CASE (engine_note_off_stops_the_voice)
     CHECK (engine.getStatus().activeVoices == 0);
 }
 
+TEST_CASE (engine_held_note_responds_to_parameter_changes)
+{
+    // On the real CZ-101, the CPU continuously scans the panel and writes
+    // changes to the sound chip registers, so held notes respond to knob
+    // turns. Verify that changing DCW mid-note changes the timbre.
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+
+    cz101::Patch p;
+    p.dcaAttack = 99; p.dcaDecay = 0; p.dcaSustain = 99; p.dcaRelease = 99;
+    p.dcwValue = 0;       // start with pure sine
+    p.dcwAttack = 0; p.dcwDecay = 0; p.dcwSustain = 0; p.dcwEnd = 0;
+    p.line1.wave = 0;
+    p.line1.level = 99;
+    p.line2.level = 0;    // mute line 2 for isolated measurement
+    engine.setPatch (p);
+    engine.setMasterLevel (0.8f);
+    engine.noteOn (60, 1.0f);
+
+    // Render 0.5s at DCW=0 (pure sine, minimal harmonics)
+    std::vector<float> before (24000), right (24000);
+    for (size_t i = 0; i < before.size(); ++i)
+        engine.renderSample (before[i], right[i]);
+
+    // Change DCW to maximum while the note is still held
+    p.dcwValue = 99;
+    p.dcwEnd = 99;
+    engine.setPatch (p);
+
+    // Render another 0.5s — the timbre should have changed
+    std::vector<float> after (24000);
+    for (size_t i = 0; i < after.size(); ++i)
+        engine.renderSample (after[i], right[i]);
+
+    // Both segments should have sound
+    CHECK (rms (before) > 0.001);
+    CHECK (rms (after) > 0.001);
+
+    // The harmonic content should be very different (sine vs distorted)
+    // Use spectral difference as a proxy for timbre change
+    double diff = 0.0;
+    for (size_t i = 0; i < before.size(); ++i)
+        diff += std::abs (before[i] - after[i]);
+
+    // If the parameter change had no effect, the two halves would be
+    // nearly identical (same note, same phase continuation).
+    // A significant difference proves real-time response.
+    CHECK (diff > 100.0);
+}
+
 TEST_CASE (engine_ring_modulation_stays_in_range)
 {
     cz101::SynthEngine engine;

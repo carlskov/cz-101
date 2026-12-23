@@ -33,6 +33,17 @@ void SynthEngine::reset() noexcept
     status = Status {};
 }
 
+void SynthEngine::setPatch (const Patch& newPatch) noexcept
+{
+    patch = newPatch;
+
+    // Forward to active voices so held notes respond to parameter changes,
+    // matching the hardware's continuous panel scanning.
+    for (auto& v : voices)
+        if (v.isActive())
+            v.setPatch (newPatch);
+}
+
 int SynthEngine::findVoiceForNoteOn (int midiNote) const noexcept
 {
     for (int i = 0; i < numVoices; ++i)
