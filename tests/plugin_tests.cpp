@@ -45,7 +45,10 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.use8StageEnvelopes == b.use8StageEnvelopes
         && env8Equal (a.dcaEnv8, b.dcaEnv8)
         && env8Equal (a.dcwEnv8, b.dcwEnv8)
-        && env8Equal (a.dcoEnv8, b.dcoEnv8);
+        && env8Equal (a.dcoEnv8, b.dcoEnv8)
+        && env8Equal (a.dcaEnv8Line2, b.dcaEnv8Line2)
+        && env8Equal (a.dcwEnv8Line2, b.dcwEnv8Line2)
+        && env8Equal (a.dcoEnv8Line2, b.dcoEnv8Line2);
 }
 
 /** A patch with every value away from its default, for round-trip checks. */
@@ -88,6 +91,32 @@ Patch examplePatch()
     {
         p.dcoEnv8.steps[i].rate  = 50 + i * 5;
         p.dcoEnv8.steps[i].level = 60 + i * 3;
+    }
+
+    // Line 2 8-stage envelope data (different from line 1)
+    p.dcaEnv8Line2.enabled = true;
+    p.dcaEnv8Line2.endStep = 6;
+    p.dcaEnv8Line2.sustainStep = 3;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcaEnv8Line2.steps[i].rate  = 20 + i * 9;
+        p.dcaEnv8Line2.steps[i].level = 80 - i * 8;
+    }
+    p.dcwEnv8Line2.enabled = true;
+    p.dcwEnv8Line2.endStep = 5;
+    p.dcwEnv8Line2.sustainStep = 2;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcwEnv8Line2.steps[i].rate  = 70 - i * 7;
+        p.dcwEnv8Line2.steps[i].level = 30 + i * 9;
+    }
+    p.dcoEnv8Line2.enabled = true;
+    p.dcoEnv8Line2.endStep = 2;
+    p.dcoEnv8Line2.sustainStep = -1;
+    for (int i = 0; i < 8; ++i)
+    {
+        p.dcoEnv8Line2.steps[i].rate  = 40 + i * 6;
+        p.dcoEnv8Line2.steps[i].level = 55 + i * 4;
     }
 
     return p;

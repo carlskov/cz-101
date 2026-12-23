@@ -43,6 +43,9 @@ void Voice::prepare (double newSampleRate) noexcept
     dca8.setSampleRate (sampleRate);
     dcw8.setSampleRate (sampleRate);
     dco8.setSampleRate (sampleRate);
+    dca8Line2.setSampleRate (sampleRate);
+    dcw8Line2.setSampleRate (sampleRate);
+    dco8Line2.setSampleRate (sampleRate);
     vibrato.setSampleRate (sampleRate);
 
     dca.reset();
@@ -50,8 +53,12 @@ void Voice::prepare (double newSampleRate) noexcept
     dca8.reset();
     dcw8.reset();
     dco8.reset();
+    dca8Line2.reset();
+    dcw8Line2.reset();
+    dco8Line2.reset();
     vibrato.reset();
     smoothedGain = 0.0f;
+    smoothedGainLine2 = 0.0f;
     held = false;
 }
 
@@ -83,6 +90,9 @@ void Voice::setPatch (const Patch& newPatch) noexcept
         if (patch.dcaEnv8.enabled) loadEnv (dca8, patch.dcaEnv8);
         if (patch.dcwEnv8.enabled) loadEnv (dcw8, patch.dcwEnv8);
         if (patch.dcoEnv8.enabled) loadEnv (dco8, patch.dcoEnv8);
+        if (patch.dcaEnv8Line2.enabled) loadEnv (dca8Line2, patch.dcaEnv8Line2);
+        if (patch.dcwEnv8Line2.enabled) loadEnv (dcw8Line2, patch.dcwEnv8Line2);
+        if (patch.dcoEnv8Line2.enabled) loadEnv (dco8Line2, patch.dcoEnv8Line2);
     }
 }
 
@@ -115,6 +125,15 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
         dca8.start();
         if (patch.dcwEnv8.enabled) dcw8.start();
         if (patch.dcoEnv8.enabled) dco8.start();
+
+        // Line 2 envelopes (independent from line 1 on hardware).
+        if (patch.dcaEnv8Line2.enabled)
+        {
+            dca8Line2.setKeyScaling (keyScale);
+            dca8Line2.start();
+        }
+        if (patch.dcwEnv8Line2.enabled) dcw8Line2.start();
+        if (patch.dcoEnv8Line2.enabled) dco8Line2.start();
     }
     else
     {
@@ -140,6 +159,7 @@ void Voice::start (int midiNote, float velocity, uint64_t order) noexcept
                         : 0.0;
 
     smoothedGain = 0.0f;
+    smoothedGainLine2 = 0.0f;
 }
 
 void Voice::release() noexcept
@@ -151,6 +171,9 @@ void Voice::release() noexcept
         if (patch.dcaEnv8.enabled) dca8.release();
         if (patch.dcwEnv8.enabled) dcw8.release();
         if (patch.dcoEnv8.enabled) dco8.release();
+        if (patch.dcaEnv8Line2.enabled) dca8Line2.release();
+        if (patch.dcwEnv8Line2.enabled) dcw8Line2.release();
+        if (patch.dcoEnv8Line2.enabled) dco8Line2.release();
     }
     else
     {
@@ -161,64 +184,106 @@ void Voice::release() noexcept
 
 void Voice::renderInto (float& outMono) noexcept
 {
-    // ---- pitch -----------------------------------------------------------
-    float semitones = 0.0f;
-
-    if (patch.vibrato > 0)
-        semitones += vibrato.next (patch.vibratoDelay) * (float) patch.vibrato * (0.5f / 99.0f);
-
     const bool use8Stage = patch.use8StageEnvelopes;
 
-    // ---- DCO pitch envelope -----------------------------------------------
+    // ---- Shared vibrato ---------------------------------------------------
+    float vibratoSemitones = 0.0f;
+    if (patch.vibrato > 0)
+        vibratoSemitones = vibrato.next (patch.vibratoDelay) * (float) patch.vibrato * (0.5f / 99.0f);
+
+    // ---- Line 1: DCO pitch envelope ---------------------------------------
+    float semitones1 = vibratoSemitones;
+
     if (use8Stage && patch.dcoEnv8.enabled)
     {
-        // 8-stage DCO: level 0-99 maps to pitch. Hardware: 66 = +1 octave,
-        // 66+6n = +n octaves. So semitones = (level - 60) * 2.
         const float dcoLevel = dco8.process() * 99.0f;
-        semitones += (dcoLevel - 60.0f) * 2.0f;
+        semitones1 += (dcoLevel - 60.0f) * 2.0f;
     }
     else if (pitchEnvDuration > 0.0 && pitchEnvProgress < 1.0)
     {
         pitchEnvProgress += 1.0 / (pitchEnvDuration * sampleRate);
         const float p = (float) std::min (pitchEnvProgress, 1.0);
-        const float level = (1.0f - p) * (1.0f - p);   // fast start, slow tail
-        semitones += (patch.pitchEnvDir == 1 ? 1.0f : -1.0f) * level * 24.0f;
+        const float level = (1.0f - p) * (1.0f - p);
+        semitones1 += (patch.pitchEnvDir == 1 ? 1.0f : -1.0f) * level * 24.0f;
     }
 
-    // ---- DCW envelope drives the phase distortion -------------------------
-    float amount = 0.0f;
+    // ---- Line 2: DCO pitch envelope (independent) --------------------------
+    float semitones2 = vibratoSemitones;
+
+    if (use8Stage && patch.dcoEnv8Line2.enabled)
+    {
+        const float dcoLevel = dco8Line2.process() * 99.0f;
+        semitones2 += (dcoLevel - 60.0f) * 2.0f;
+    }
+    else
+    {
+        // ADSR fallback: line 2 shares line 1's pitch env (no separate UI).
+        semitones2 = semitones1;
+    }
+
+    // ---- Line 1: DCW envelope ---------------------------------------------
+    float amount1 = 0.0f;
 
     if (use8Stage && patch.dcwEnv8.enabled)
     {
-        // 8-stage DCW: envelope output (0-1) maps directly to DCW amount (0-99).
-        // Hardware DCW env LEVEL 99 = selected waveform, 00 = pure sine.
         const float dcwLevel = dcw8.process() * 99.0f;
-        amount = pitchmath::dcwForNote ((int) std::lround (dcwLevel), patch.dcwKeyFollow, note);
+        amount1 = pitchmath::dcwForNote ((int) std::lround (dcwLevel), patch.dcwKeyFollow, note);
     }
     else
     {
         const float dcwEnv = dcw.process ((float) patch.dcwAttack, (float) patch.dcwDecay,
                                            (float) patch.dcwSustain, (float) patch.dcwRelease);
-        // Both ends of the envelope use the same key-follow curve.
         const float startDcw = pitchmath::dcwForNote (patch.dcwValue, patch.dcwKeyFollow, note);
         const float endDcw   = pitchmath::dcwForNote (patch.dcwEnd,   patch.dcwKeyFollow, note);
-        amount = startDcw + (endDcw - startDcw) * dcwEnv;
+        amount1 = startDcw + (endDcw - startDcw) * dcwEnv;
     }
 
-    lastDcw = amount;
+    // ---- Line 2: DCW envelope (independent in 8-stage mode) ----------------
+    float amount2 = 0.0f;
 
-    const double freq = frequency * std::pow (2.0, (double) semitones / 12.0);
-    const double freq2 = freq * (double) line2Ratio;
+    if (use8Stage && patch.dcwEnv8Line2.enabled)
+    {
+        const float dcwLevel = dcw8Line2.process() * 99.0f;
+        amount2 = pitchmath::dcwForNote ((int) std::lround (dcwLevel), patch.dcwKeyFollow, note);
+    }
+    else
+    {
+        // ADSR fallback or line 2 env8 disabled: share line 1's DCW.
+        amount2 = amount1;
+    }
 
+    lastDcw = amount1;
+
+    const double freq1 = frequency * std::pow (2.0, (double) semitones1 / 12.0);
+    const double freq2 = frequency * std::pow (2.0, (double) semitones2 / 12.0) * (double) line2Ratio;
+
+    // ---- Line 1: DCA envelope ----------------------------------------------
+    float dcaEnv1 = 0.0f;
+    if (use8Stage && patch.dcaEnv8.enabled)
+        dcaEnv1 = dca8.process();
+    else
+        dcaEnv1 = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay,
+                               (float) patch.dcaSustain, (float) patch.dcaRelease);
+
+    // ---- Line 2: DCA envelope (independent in 8-stage mode) -----------------
+    float dcaEnv2 = 0.0f;
+    if (use8Stage && patch.dcaEnv8Line2.enabled)
+        dcaEnv2 = dca8Line2.process();
+    else
+        dcaEnv2 = dcaEnv1;  // ADSR fallback: share line 1's DCA
+
+    smoothedGain += 0.005f * (dcaEnv1 - smoothedGain);
+    smoothedGainLine2 += 0.005f * (dcaEnv2 - smoothedGainLine2);
+
+    // ---- Oscillators --------------------------------------------------------
     float l1 = 0.0f, l2 = 0.0f;
-    float out = 0.0f;
 
     if (patch.useUpd933)
     {
-        // ---- uPD933 chip-accurate path -----------------------------------
         // Each line is an independent uPD933 voice with its own waveform,
-        // window function, and volume. DCW amount is shared (from the DCW env).
-        const float dcwNormalized = std::clamp (amount / 99.0f, 0.0f, 1.0f);
+        // window function, DCW amount, and volume.
+        const float dcwNorm1 = std::clamp (amount1 / 99.0f, 0.0f, 1.0f);
+        const float dcwNorm2 = std::clamp (amount2 / 99.0f, 0.0f, 1.0f);
         const float vol1 = upd933Volume (patch.line1.level);
         const float vol2 = upd933Volume (patch.line2.level);
         const int w1 = std::clamp (patch.line1.wave, 0, 7);
@@ -226,49 +291,36 @@ void Voice::renderInto (float& outMono) noexcept
         const int win1 = std::clamp (patch.line1.window, 0, 7);
         const int win2 = std::clamp (patch.line2.window, 0, 7);
 
-        l1 = upd933Osc1.process (freq, w1, w1, win1, dcwNormalized, vol1);
-        l2 = upd933Osc2.process (freq2, w2, w2, win2, dcwNormalized, vol2);
-
-        out = l1 + l2;
+        l1 = upd933Osc1.process (freq1, w1, w1, win1, dcwNorm1, vol1);
+        l2 = upd933Osc2.process (freq2, w2, w2, win2, dcwNorm2, vol2);
     }
     else
     {
-        // ---- mathematical approximation (phi^(1+4c^2)) ---------------------
         using W = PhaseDistortionOscillator::Wave;
         const auto wave1 = static_cast<W> (std::clamp (patch.line1.wave, 0, 2));
         const float gain1 = lineGain (patch.line1.level);
         const float gain2 = lineGain (patch.line2.level);
 
-        // Line 1 (the carrier) uses the DCW envelope; line 2 is read at line 1's
-        // already-bent phase so the timbre is consistent, with its own level.
-        osc2.setAmount (amount);
-        l1 = osc1.process (freq, amount, wave1, gain1, sampleRate);
+        l1 = osc1.process (freq1, amount1, wave1, gain1, sampleRate);
+        osc2.setAmount (amount2);
         l2 = osc2.processAtCarrierPhase (gain2, freq2, sampleRate);
 
         const float resonanceScale = patch.resonance ? 1.4f : 1.0f;
-        out = resonanceScale * (PhaseDistortionOscillator::waveGain (wave1) * l1 + l2);
+        l1 *= resonanceScale * PhaseDistortionOscillator::waveGain (wave1);
     }
 
-    // ---- ring modulation and noise (shared by both paths) -------------------
+    // ---- Apply DCA per-line, then mix --------------------------------------
+    // Hardware architecture: each line has its own DCA before the mixer.
+    float out = l1 * smoothedGain + l2 * smoothedGainLine2;
 
+    // ---- Ring modulation and noise (post-mixer, shared) ---------------------
     if (ringLevel > 0.0f)
-        out += 2.0f * ringLevel * l1 * l2;
+        out += 2.0f * ringLevel * l1 * l2 * smoothedGain * smoothedGainLine2;
 
     if (noiseLevel > 0.0f)
-        out += 0.3f * noiseLevel * noise.next();
+        out += 0.3f * noiseLevel * noise.next() * smoothedGain;
 
-    // ---- DCA -------------------------------------------------------------
-    float dcaEnv = 0.0f;
-
-    if (use8Stage && patch.dcaEnv8.enabled)
-        dcaEnv = dca8.process();
-    else
-        dcaEnv = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay,
-                              (float) patch.dcaSustain, (float) patch.dcaRelease);
-
-    smoothedGain += 0.005f * (dcaEnv - smoothedGain);
-
-    outMono += out * smoothedGain * gain;
+    outMono += out * gain;
 }
 
 } // namespace cz101

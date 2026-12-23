@@ -300,9 +300,10 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.line2.level = 99;
         out.line2.window = 0;
 
-        // Line 2 shares the DCA/DCW envelope parameters in our model.
-        // If line select is 1+2' (different lines), line 2 may have different
-        // envelopes, but we can only represent one set. Use line 1's.
+        // Fill line 2's independent 8-stage envelope data.
+        copyEnv8 (ld.dca, out.dcaEnv8Line2);
+        copyEnv8 (ld.dcw, out.dcwEnv8Line2);
+        copyEnv8 (ld.dco, out.dcoEnv8Line2);
 
         // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob
         // Hardware: OCT(0-3)*12 + NOTE(0-11) semitones + FINE(0-60)/60 semitone

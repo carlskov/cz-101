@@ -78,6 +78,11 @@ struct Patch
     Envelope8Data dcwEnv8;   // DCW (timbre) envelope, line 1
     Envelope8Data dcoEnv8;   // DCO (pitch) envelope, line 1
 
+    // Line 2 envelopes — the hardware has independent DCA/DCW/DCO per line.
+    Envelope8Data dcaEnv8Line2;
+    Envelope8Data dcwEnv8Line2;
+    Envelope8Data dcoEnv8Line2;
+
     bool use8StageEnvelopes = false;  // master switch: true = use Envelope8Data
 };
 

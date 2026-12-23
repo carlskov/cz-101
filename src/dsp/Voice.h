@@ -39,14 +39,23 @@ public:
     bool isActive() const noexcept
     {
         if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
-            return ! dca8.isIdle();
+        {
+            // Voice is active if either line's DCA is still running.
+            if (! dca8.isIdle()) return true;
+            if (patch.dcaEnv8Line2.enabled && ! dca8Line2.isIdle()) return true;
+            return false;
+        }
         return dca.getStage() != EnvelopeGenerator::Stage::Idle;
     }
 
     bool isReleasing() const noexcept
     {
         if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
-            return dca8.isReleasing();
+        {
+            if (dca8.isReleasing()) return true;
+            if (patch.dcaEnv8Line2.enabled && dca8Line2.isReleasing()) return true;
+            return false;
+        }
         return dca.isReleasing();
     }
     bool isHeld() const noexcept { return held; }
@@ -62,9 +71,12 @@ private:
 
     EnvelopeGenerator dca;
     EnvelopeGenerator dcw;
-    EnvelopeGenerator8 dca8;   // 8-stage DCA (used when patch.use8StageEnvelopes)
-    EnvelopeGenerator8 dcw8;   // 8-stage DCW
-    EnvelopeGenerator8 dco8;   // 8-stage DCO (pitch)
+    EnvelopeGenerator8 dca8;   // 8-stage DCA line 1 (used when patch.use8StageEnvelopes)
+    EnvelopeGenerator8 dcw8;   // 8-stage DCW line 1
+    EnvelopeGenerator8 dco8;   // 8-stage DCO line 1 (pitch)
+    EnvelopeGenerator8 dca8Line2;  // 8-stage DCA line 2
+    EnvelopeGenerator8 dcw8Line2;  // 8-stage DCW line 2
+    EnvelopeGenerator8 dco8Line2;  // 8-stage DCO line 2 (pitch)
     Lfo vibrato;
     WhiteNoise noise;
 
@@ -77,6 +89,7 @@ private:
     uint64_t startOrder = 0;
     float gain = 0.0f;
     float smoothedGain = 0.0f;
+    float smoothedGainLine2 = 0.0f;
     float ringLevel = 0.0f;
     float noiseLevel = 0.0f;
     float line2Ratio = 1.0f;

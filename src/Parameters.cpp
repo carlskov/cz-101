@@ -278,6 +278,9 @@ void Parameters::readEnvelope8 (const juce::AudioProcessorValueTreeState& state,
     readEnv8Node (env8, "dca", p.dcaEnv8);
     readEnv8Node (env8, "dcw", p.dcwEnv8);
     readEnv8Node (env8, "dco", p.dcoEnv8);
+    readEnv8Node (env8, "dca2", p.dcaEnv8Line2);
+    readEnv8Node (env8, "dcw2", p.dcwEnv8Line2);
+    readEnv8Node (env8, "dco2", p.dcoEnv8Line2);
 }
 
 void Parameters::writeEnvelope8 (juce::AudioProcessorValueTreeState& state, const Patch& p)
@@ -293,6 +296,9 @@ void Parameters::writeEnvelope8 (juce::AudioProcessorValueTreeState& state, cons
     writeEnv8Node (env8, "dca", p.dcaEnv8);
     writeEnv8Node (env8, "dcw", p.dcwEnv8);
     writeEnv8Node (env8, "dco", p.dcoEnv8);
+    writeEnv8Node (env8, "dca2", p.dcaEnv8Line2);
+    writeEnv8Node (env8, "dcw2", p.dcwEnv8Line2);
+    writeEnv8Node (env8, "dco2", p.dcoEnv8Line2);
 }
 
 void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Patch& p)
