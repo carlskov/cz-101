@@ -22,3 +22,22 @@ add_executable(upd933_mame_compare
 target_link_libraries(upd933_mame_compare PRIVATE cz101_dsp)
 target_compile_options(upd933_mame_compare PRIVATE -Wall -Wextra)
 add_test (NAME upd933_mame_compare COMMAND upd933_mame_compare)
+
+# Direct MAME chip model comparison — compiles the actual MAME uPD933
+# behavioral model and compares its audio output against our oscillator.
+add_executable(mame_chip_compare
+    mame_chip_compare.cpp
+    ../docs/reference/upd933_ref.cpp
+)
+target_include_directories(mame_chip_compare PRIVATE ../docs/reference)
+target_link_libraries(mame_chip_compare PRIVATE cz101_dsp)
+target_compile_options(mame_chip_compare PRIVATE -Wall -Wextra)
+add_test (NAME mame_chip_compare COMMAND mame_chip_compare)
+
+# Debug harness for MAME chip programming
+add_executable(mame_debug
+    mame_debug.cpp
+    ../docs/reference/upd933_ref.cpp
+)
+target_include_directories(mame_debug PRIVATE ../docs/reference)
+target_link_libraries(mame_debug PRIVATE cz101_dsp)
