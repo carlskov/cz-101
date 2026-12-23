@@ -1,7 +1,7 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `fd023de`)
-> Status: 51/51 tests passing, clean working tree
+> Last updated: 2026-12-23 (commit `a0115dd`)
+> Status: 52/52 tests passing, clean working tree
 
 ## Project Goal
 
@@ -45,6 +45,7 @@ render window). Not caused by recent changes.
 | Mathematical oscillator | Alternative mode (phi^(1+4c^2), 3 waveforms) — non-default |
 | ROM factory presets | 16 real presets from firmware ROM dump (ajxs/casio_cz101_rom_disassembly), correct names from operation manual |
 | Sysex parser | Decodes 264-byte CZ-101 format, verified against ROM field offsets |
+| Sysex writer | Encodes Patch → 264-byte sysex, round-trip verified. SAVE button in header. |
 | 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO) |
 | ADSR fallback | Still available for non-ROM patches; auto-activates when user tweaks ADSR sliders |
 | Real-time param response | Held notes respond to parameter changes |
@@ -96,10 +97,17 @@ render window). Not caused by recent changes.
    opens a file browser for .syx files. Uses `SysexParser::loadFile()` +
    `Parameters::applyPatch()`. Button shows "OK"/"ERR" feedback.
 
+9. **~~No preset saving.~~ FIXED.** SAVE button in header exports the
+   current patch as a .syx file via `SysexWriter::saveFile()`. Round-trip
+   verified by test. Limitation: vibrato uses simplified single-byte
+   encoding (hardware uses 3-byte tables) — loads back correctly in
+   the plugin but may not be hardware-compatible.
+
 ## Recent Commits (newest first)
 
 | Commit | Change |
 |--------|--------|
+| `a0115dd` | **Preset saving (.syx export)** — SysexWriter class converts Patch → 264-byte sysex. SAVE button in header. Round-trip verified by test. Vibrato uses simplified encoding (hardware uses 3-byte tables). |
 | `fd023de` | **.syx file loading from disk** — LOAD button in header opens file browser. Uses SysexParser::loadFile() + Parameters::applyPatch(). OK/ERR visual feedback. |
 | `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
 | `31ae5df` | **Window function selection UI** — line1Window/line2Window params (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3). Added to TONE panel (15 strips, 8-column layout). Not in sysex data — defaults to 0 for ROM presets. |
@@ -133,6 +141,7 @@ render window). Not caused by recent changes.
 |------|---------|
 | `Parameters.{h,cpp}` | 30 APVTS parameters. `readPatch`/`applyPatch` now also handle 8-stage data via `readEnvelope8`/`writeEnvelope8` (ValueTree child node "env8"). |
 | `SysexParser.{h,cpp}` | Decodes 264-byte sysex. `parseToPatch` fills both 8-stage data AND ADSR approximation. `factoryPresetName` has correct ROM names. |
+| `SysexWriter.{h,cpp}` | **NEW** — Encodes Patch → 264-byte sysex. Reverse of parser's decode functions. `patchToSysex()` + `saveFile()`. Round-trip verified. |
 | `PresetManager.cpp` | 35 programs: 16 HW FACTORY (ROM sysex) + 19 original. |
 | `FactorySysexData.h` | Auto-generated from `preset_patch_rom.bin`. 16 ROM presets as embedded byte arrays. |
 | `PluginProcessor.cpp` | Standard JUCE processor. State save/restore via APVTS `copyState`/`replaceState` (includes env8 child node). |
@@ -242,7 +251,7 @@ without adding APVTS parameters.
 
 ## Test Coverage
 
-51 tests passing:
+52 tests passing:
 - DSP: oscillator, uPD933, envelopes (ADSR + 8-stage), LFO, engine, sysex parser
 - Plugin: parameter layout, spec table, round-trips, state save/restore,
   editor, strips, program selector, factory programs
@@ -250,7 +259,8 @@ without adding APVTS parameters.
   `envelope8_sustain_holds_until_release`, `envelope8_rate_controls_speed`,
   `envelope8_zero_level_change_is_instant`,
   `rom_presets_have_8stage_envelopes_enabled`,
-  `adsr_tweak_auto_disables_corresponding_8stage_envelope`
+  `adsr_tweak_auto_disables_corresponding_8stage_envelope`,
+  `sysex_writer_round_trip`
 
 ## Gotchas
 
