@@ -1,6 +1,6 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `7afab06`)
+> Last updated: 2026-12-23 (commit `fd023de`)
 > Status: 51/51 tests passing, clean working tree
 
 ## Project Goal
@@ -92,13 +92,15 @@ render window). Not caused by recent changes.
    hardware DCO envelope uses LEVEL where 66 = +1 octave. (The 8-stage DCO
    path now handles this correctly for ROM presets.)
 
-8. **No .syx file loading from disk.** Parser exists (`SysexParser::loadFile`)
-   but no UI button.
+8. **~~No .syx file loading from disk.~~ FIXED.** LOAD button in header
+   opens a file browser for .syx files. Uses `SysexParser::loadFile()` +
+   `Parameters::applyPatch()`. Button shows "OK"/"ERR" feedback.
 
 ## Recent Commits (newest first)
 
 | Commit | Change |
 |--------|--------|
+| `fd023de` | **.syx file loading from disk** — LOAD button in header opens file browser. Uses SysexParser::loadFile() + Parameters::applyPatch(). OK/ERR visual feedback. |
 | `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
 | `31ae5df` | **Window function selection UI** — line1Window/line2Window params (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3). Added to TONE panel (15 strips, 8-column layout). Not in sysex data — defaults to 0 for ROM presets. |
 | `f149de0` | **Line 2 independent envelopes** — dcaEnv8Line2/dcwEnv8Line2/dcoEnv8Line2 added to Patch. Voice now applies DCA/DCW/DCO per-line before mixing (hardware architecture). Sysex parser fills line 2 data from offset +57. ValueTree persistence as dca2/dcw2/dco2 nodes. |
@@ -230,12 +232,10 @@ without adding APVTS parameters.
 1. **Missing hardware controls:** portamento, bend range, octave range,
    line select.
 
-2. **.syx file loading from disk.** Add a file browser button.
-
-3. **AB verification.** Compare output against real hardware recordings
+2. **AB verification.** Compare output against real hardware recordings
    (YouTube links in `docs/reference/README.md`).
 
-4. **End step editing UI.** Currently end step is read-only from ROM
+3. **End step editing UI.** Currently end step is read-only from ROM
    presets. Could add shift+click or a modifier to set end step.
 
 ## Test Coverage
