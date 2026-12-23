@@ -23,20 +23,15 @@ constexpr int vibWaveFromByte (uint8_t b) noexcept
     }
 }
 
-// Wave code (bits 7-5 of byte14) -> waveform index (0-7)
-// Codes: 0,1,2,4,5 = waves 1-5; 6 = resonance (variant in byte15 bits 7-6)
+// Wave code (bits 7-5 of byte14) -> waveform index (0-7).
+// The firmware writes the patch waveform word to the uPD933 untranslated
+// (voice_upd933_update_waveform_7454), so the patch code IS the chip's
+// transfer-function case number: 0 saw, 1 square, 2 pulse, 3 silent
+// (undocumented), 4 double sine, 5 saw/pulse, 6 resonance, 7 double pulse.
+// (The old mapping confused the UI wave number minus one with the chip code.)
 constexpr int waveFromCode (int code, int resoVariant) noexcept
 {
-    switch (code)
-    {
-        case 0: return 0;  // SAW
-        case 1: return 1;  // SQR
-        case 2: return 2;  // PLS
-        case 4: return 3;  // DBL (double sine)
-        case 5: return 4;  // S/P (saw/pulse)
-        case 6: return 5 + std::clamp (resoVariant - 1, 0, 2);  // RES1/2/3
-        default: return 0;
-    }
+    return code & 7;
 }
 } // namespace detail
 
@@ -88,13 +83,19 @@ int SysexParser::decodeLevel (char kind, int byte)
 
     switch (kind)
     {
-        case 'a':  // DCA: level = 99*byte/127 + 1 (byte=0→0, byte=0x7F→99)
-        case 'w':  // DCW: same formula as DCA
+        case 'a':  // DCA: firmware ui_env_convert_level_to_0_99_range_2dcc —
+                   // stored = UI+28 (UI 0 -> 0, UI 1-99 -> 29-127); reverse: UI = stored-28.
+            // (The youngmonkey sysex doc's linear 99*b/127+1 formula is WRONG for DCA.)
+            if (b == 0) return 0;
+            return std::clamp (b - 28, 0, 99);
+
+        case 'w':  // DCW: stored = UI*127/99; reverse UI = stored==0?0 : stored==127?99
+                   //          : floor(stored*99/127)+1 (firmware _2df0)
             if (b == 0) return 0;
             if (b == 0x7F) return 99;
             return std::min (99, (99 * b / 127) + 1);
 
-        default:   // DCO: level 0-63 → byte 0x00-0x3F, level 64-99 → byte 0x44-0x67
+        default:   // DCO: stored = UI<64 ? UI : UI+4; reverse UI = stored<64?stored:stored-4
             return b <= 63 ? b : b - 4;
     }
 }
@@ -130,22 +131,22 @@ void SysexParser::decodeWaveform (const std::array<uint8_t, 128>& data, int line
     const uint8_t b15 = data[static_cast<size_t> (offset + 1)];
 
     const int firstCode = (b14 >> 5) & 0x07;
-    const int resoVariant = (b15 >> 6) & 0x03;
+    const int secondCode = (b14 >> 2) & 0x07;
 
-    out.wave1 = detail::waveFromCode (firstCode, resoVariant);
+    // Patch code -> chip transfer-function case is the identity mapping
+    // (the firmware writes the waveform word to the chip untranslated).
+    out.wave1 = firstCode;
     out.wave2Present = (b14 & 0x02) != 0;
+    out.wave2 = out.wave2Present ? secondCode : firstCode;
 
-    if (out.wave2Present)
-    {
-        const int secondCode = (b14 >> 2) & 0x07;
-        out.wave2 = detail::waveFromCode (secondCode, resoVariant);
-    }
-    else
-    {
-        out.wave2 = out.wave1;
-    }
+    // Window function: chip value bit 8 = byte14 bit 0, bits 7-6 = byte15
+    // bits 7-6. window = ((b14 & 1) << 2) | (b15 >> 6).
+    out.window = ((b14 & 0x01) << 2) | ((b15 >> 6) & 0x03);
 
-    out.modulation = b15 & 0x07;
+    // Modulation bits (byte15 bits 5-2): ring 0x20, pitch-mod 0x10,
+    // noise source 0x08, mute 0x04. The firmware merges these from the
+    // line-pair voice's patch; we keep the raw bits for now.
+    out.modulation = b15 & 0x3C;
 }
 
 int SysexParser::decodeKeyFollow (const std::array<uint8_t, 128>& data, int offset)
@@ -169,6 +170,7 @@ bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
     // (0: 0-15, 1: 16-30, 2: 31-45, 3: 46-60), low nibble is offset.
     // Formula: FINE = (byte >> 4) * 15 + (byte & 0x0F)
     out.detunePolarity = data[1] & 1;
+    out.detuneFineByte = data[2];
     out.detuneFine = (data[2] >> 4) * 15 + (data[2] & 0x0F);
     out.detuneOctave = std::min (3, data[3] / 12);
     out.detuneNote = std::min (11, data[3] % 12);
@@ -188,7 +190,9 @@ bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
 
         decodeWaveform (data, line, ld);
         ld.dcaKeyFollow = decodeKeyFollow (data, 16 + base);
+        ld.dcaKeyFollowScale = data[static_cast<size_t> (17 + base)];
         ld.dcwKeyFollow = decodeKeyFollow (data, 18 + base);
+        ld.dcwKeyFollowScale = data[static_cast<size_t> (19 + base)];
         ld.dca = decodeEnvelope (data, 20 + base, 'a');
         ld.dcw = decodeEnvelope (data, 37 + base, 'w');
         ld.dco = decodeEnvelope (data, 54 + base, 'o');
@@ -260,16 +264,19 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     }
 
     // Helper: copy parsed 8-step envelope data into Patch::Envelope8Data.
-    const auto copyEnv8 = [] (const Envelope& src, Patch::Envelope8Data& dst)
+    const auto copyEnv8 = [] (const Envelope& src, Patch::Envelope8Data& dst, int kfScale, int kind)
     {
         for (int i = 0; i < 8; ++i)
         {
             dst.steps[i].rate  = src.steps[static_cast<size_t> (i)].rate;
             dst.steps[i].level = src.steps[static_cast<size_t> (i)].level;
+            dst.steps[i].directionDown = src.steps[static_cast<size_t> (i)].directionDown;
         }
         dst.endStep = std::clamp (src.end, 0, 7);
         dst.sustainStep = (src.sustain >= 0 && src.sustain <= dst.endStep)
                           ? src.sustain : -1;
+        dst.keyFollowScale = kfScale;
+        dst.kind = kind;
         dst.enabled = true;
     };
 
@@ -278,13 +285,15 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     {
         const auto& ld = preset.lines[0];
         out.line1.wave = std::clamp (ld.wave1, 0, 7);
+        out.line1.wave2 = std::clamp (ld.wave2, 0, 7);
+        out.line1.wave2Present = ld.wave2Present;
         out.line1.level = 99;
-        out.line1.window = 0;
+        out.line1.window = std::clamp (ld.window, 0, 7);
 
         // Fill 8-stage envelope data (native hardware format).
-        copyEnv8 (ld.dca, out.dcaEnv8);
-        copyEnv8 (ld.dcw, out.dcwEnv8);
-        copyEnv8 (ld.dco, out.dcoEnv8);
+        copyEnv8 (ld.dca, out.dcaEnv8, ld.dcaKeyFollowScale, 0);
+        copyEnv8 (ld.dcw, out.dcwEnv8, ld.dcwKeyFollowScale, 1);
+        copyEnv8 (ld.dco, out.dcoEnv8, 0, 2);
 
         // Also fill ADSR approximation as fallback (used when 8-stage is
         // disabled, e.g. after the user tweaks an ADSR control).
@@ -305,10 +314,10 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
             out.pitchEnvDir = ld.dco.steps[0].directionDown ? 0 : 1;
         }
 
-        // Modulation
-        if (ld.modulation == 4)  // ring
+        // Modulation (byte15 bits 5-2): ring 0x20, pitch-mod/noise 0x18.
+        if ((ld.modulation & 0x20) != 0)  // ring
             out.modLevel = 99;
-        else if (ld.modulation == 3)  // noise
+        else if ((ld.modulation & 0x18) != 0)  // noise
             out.noiseLevel = 99;
     }
 
@@ -316,21 +325,26 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
     {
         const auto& ld = preset.lines[1];
         out.line2.wave = std::clamp (ld.wave1, 0, 7);
+        out.line2.wave2 = std::clamp (ld.wave2, 0, 7);
+        out.line2.wave2Present = ld.wave2Present;
         out.line2.level = 99;
-        out.line2.window = 0;
+        out.line2.window = std::clamp (ld.window, 0, 7);
 
         // Fill line 2's independent 8-stage envelope data.
-        copyEnv8 (ld.dca, out.dcaEnv8Line2);
-        copyEnv8 (ld.dcw, out.dcwEnv8Line2);
-        copyEnv8 (ld.dco, out.dcoEnv8Line2);
+        copyEnv8 (ld.dca, out.dcaEnv8Line2, ld.dcaKeyFollowScale, 0);
+        copyEnv8 (ld.dcw, out.dcwEnv8Line2, ld.dcwKeyFollowScale, 1);
+        copyEnv8 (ld.dco, out.dcoEnv8Line2, 0, 2);
 
         // Detune from hardware OCT/NOTE/FINE -> our 0-99 detune knob.
-        // Map +/-100 cents to the full 0-99 plugin range (50 = center).
+        // Hardware (voice_update_tuning_offset_752a): the detune word is
+        // 8.8 fixed-point semitones = (notes byte) + (fine byte / 256),
+        // with the polarity byte's bit 0 as sign. It applies to the
+        // even/line-2 voice only, when the lines are paired.
+        // Our knob maps (detune - 50) * 2 cents, so detune = 50 + cents/2.
         const int totalSemitones = preset.detuneOctave * 12 + preset.detuneNote;
-        const double fineSemis = preset.detuneFine / 60.0;
-        const double totalSemis = totalSemitones + fineSemis;
+        const double totalSemis = (double) totalSemitones + (double) preset.detuneFineByte / 256.0;
         const double cents = totalSemis * 100.0 * (preset.detunePolarity ? -1.0 : 1.0);
-        out.detune = std::clamp (static_cast<int> (50.0 + cents * 49.0 / 100.0), 0, 99);
+        out.detune = std::clamp ((int) std::lround (50.0 + cents / 2.0), 0, 99);
     }
 
     // Vibrato (shared)

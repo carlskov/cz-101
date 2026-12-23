@@ -1,229 +1,415 @@
 #pragma once
 
+#include "Patch.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace cz101
 {
-/** CZ-101 hardware-faithful 8-stage Rate/Level envelope generator.
+/** Hardware-faithful model of one CZ-101 envelope (DCA / DCW / DCO).
 
-    The real CZ-101 has 8-step envelopes (not ADSR). Each step has:
-      - RATE  (0-99): slope angle — 0 = flat/slow, 99 = near-vertical/fast
-      - LEVEL (0-99): target level for this step
+    The real hardware splits envelope work between the uPD933 chip and the
+    uPD7811 firmware:
 
-    Plus two global settings:
-      - END step (0-7): the last active step; the envelope stops here
-      - SUSTAIN point (0-7 or none): a step flagged as sustain — the envelope
-        holds at this step's level until note-off, then continues to END
+    - The firmware writes one 16-bit step register per envelope step:
+        bit 15     direction (0 = up, 1 = down)
+        bits 14-8  rate (7 bits)
+        bit 7      sustain flag
+        bits 6-0   level (DCA/DCW: 7 bits; DCO: bit 6 = coarse-units flag,
+                   bits 5-0 = level)
+      Register targets: DCA target = level << 18, DCW = level << 19,
+      DCO = level6 << 16 (<< 21 when coarse).
+    - The chip moves m_current toward m_target by env_rate(rate) every
+      40 kHz sample: env_rate(r) = (8 | (r & 7)) << (r >> 3). On arrival it
+      raises an IRQ unless the sustain bit is set (then it holds silently).
+    - The firmware's IRQ handler advances to the next step, or — when the
+      arriving step carried the sustain flag — marks the envelope sustained
+      and rewrites the same step with the sustain bit set so the chip holds.
+    - Note-off (firmware voice_release_envelopes_73d4): an envelope holding
+      at its sustain step advances to the following step; one that has not
+      reached sustain jumps straight to its END step.
+    - End-step overrides (firmware write routines): when the current step
+      reaches the end step, DCA is forced to direction-down, rate clamped at
+      0x66, level 0 (arrival finishes the voice); DCW is forced down to 0
+      (7 for resonance waves) and holds; DCO is forced down to 0 and holds.
 
-    Six envelopes per patch: DCA/DCW/DCO x line 1/line 2. This class handles
-    one envelope. Levels are normalized to 0.0-1.0 internally.
+    This class models both sides with the same fixed-point arithmetic as the
+    chip. Rates are scaled by 40000/sampleRate so the real-time trajectory
+    matches the hardware at any output sample rate (exact at 40 kHz).
 
-    Rate-to-time mapping uses the same exponential curve as the ADSR
-    EnvelopeGenerator: rate 99 = fastest, rate 0 = slowest. Step duration is
-    proportional to the level change: a step that moves 0->99 takes the full
-    secondsForRate() time; a step that moves 50->52 takes ~2% of it.
+    Step rates/levels are given in the CZ-101 UI domain (0-99) and converted
+    to the hardware "stored" domain with the firmware's own formulas
+    (ui_env_convert_*_0_99_range routines in casio_cz101_v2.asm).
 */
 class EnvelopeGenerator8
 {
 public:
-    enum class Stage { Idle, Running, Sustaining, Release, Done };
+    enum class Kind { DCA, DCW, DCO };
 
     struct Step
     {
-        float rate  = 0.0f;   // 0-99
-        float level = 0.0f;   // 0-99 (normalized to 0-1 internally)
+        float rate  = 0.0f;   // UI 0-99
+        float level = 0.0f;   // UI 0-99
+        bool directionDown = false;
     };
 
-    // Timing range for a full 0-99 level traversal.
-    static constexpr double minSeconds = 0.0008;
-    static constexpr double maxSeconds = 4.0;
+    void setKind (Kind k) noexcept { kind = k; }
+    void setSampleRate (double sr) noexcept { sampleRate = sr > 0.0 ? sr : 48000.0; }
 
-    /** Time to traverse the full 0-99 level range at the given rate.
-        Same exponential curve as EnvelopeGenerator::secondsForTime. */
-    static double secondsForRate (float rate) noexcept
-    {
-        const double t = std::clamp ((double) rate, 0.0, 99.0) / 99.0;
-        return maxSeconds * std::pow (minSeconds / maxSeconds, t);
-    }
-
-    void setSampleRate (double sr) noexcept { sampleRate = sr; }
-    void setKeyScaling (double scale) noexcept { rateScale = std::clamp (scale, 0.25, 8.0); }
-
-    /** Configure the envelope. Levels are 0-99, rates are 0-99.
+    /** Configure the envelope. Rates/levels are UI 0-99.
         endStep: 0-7, the last active step.
-        sustainStep: -1 for no sustain, or 0-7 for the sustain hold point. */
-    void setSteps (const Step steps[8], int endStep, int sustainStep) noexcept
+        sustainStep: -1 for none, or 0-7 for the step carrying the sustain flag. */
+    void setSteps (const Step newSteps[8], int newEndStep, int newSustainStep) noexcept
     {
         for (int i = 0; i < 8; ++i)
         {
-            this->steps[i].rate  = std::clamp (steps[i].rate, 0.0f, 99.0f);
-            this->steps[i].level = std::clamp (steps[i].level, 0.0f, 99.0f) / 99.0f;
+            steps[i].rate  = std::clamp (newSteps[i].rate, 0.0f, 99.0f);
+            steps[i].level = std::clamp (newSteps[i].level, 0.0f, 99.0f);
+            steps[i].directionDown = newSteps[i].directionDown;
         }
-        this->endStep = std::clamp (endStep, 0, 7);
-        this->sustainStep = (sustainStep >= 0 && sustainStep <= this->endStep)
-                            ? sustainStep : -1;
+        endStep = std::clamp (newEndStep, 0, 7);
+        sustainStep = (newSustainStep >= 0 && newSustainStep <= endStep)
+                      ? newSustainStep : -1;
     }
 
+    /** Raw patch key-follow scale byte; setKeyFollowNote() turns it into the
+        per-note hardware offset (DCA: added to step rates, DCW: subtracted
+        from step levels). DCO has no key follow in the firmware. */
+    void setKeyFollowScale (int scale) noexcept { kfScale = std::max (scale, 0); }
+    void setKeyFollowNote (int midiNote) noexcept
+    {
+        // Firmware _calc_key_follow_717b: offset = high_byte(curve * scale).
+        // DCA adds it to step rates; DCW subtracts it from step levels.
+        kfOffset = pitchmath::keyFollowOffset (midiNote, kfScale);
+    }
+
+    /** True when the line uses a resonance waveform — the firmware clamps DCW
+        step levels to a minimum of 7 for resonance waves. */
+    void setResonanceWave (bool r) noexcept { resonanceWave = r; }
+
+    /** Note-on: m_current starts at 0 (the hardware parks all envelopes at 0
+        when a voice finishes) and step 0 is written. */
     void start() noexcept
     {
+        current = 0.0;
         currentStep = 0;
-        currentLevel = 0.0f;
-        stepProgress = 0.0;
-        stage = Stage::Running;
+        sustainPending = false;
+        sustained = false;
         noteOffReceived = false;
-        // Begin moving from 0 toward step 0's level.
-        beginStep (0);
+        active = true;
+        holding = false;
+        writeStep (0);
     }
 
+    /** Note-off, matching firmware voice_release_envelopes_73d4. */
     void release() noexcept
     {
-        if (stage == Stage::Idle || stage == Stage::Done || stage == Stage::Release)
+        if (! active || noteOffReceived)
             return;
 
         noteOffReceived = true;
 
-        // If we're holding at the sustain point, continue to the next step.
-        if (stage == Stage::Sustaining)
+        if (sustained)
         {
-            stage = Stage::Release;
-            if (currentStep < endStep)
-                beginStep (currentStep + 1);
-            else
-                stage = Stage::Done;
+            sustained = false;
+            writeStep (currentStep + 1);
         }
-        else if (stage == Stage::Running)
+        else
         {
-            // Continue from current position through remaining steps.
-            stage = Stage::Release;
+            writeStep (endStep);   // not yet sustained: jump to the end step
         }
     }
 
     void reset() noexcept
     {
-        currentLevel = 0.0f;
+        current = 0.0;
+        target = 0.0;
+        rate = 0.0;
         currentStep = 0;
-        stepProgress = 0.0;
-        stage = Stage::Idle;
+        sustainPending = false;
+        sustained = false;
+        sustainHold = false;
+        directionDown = false;
         noteOffReceived = false;
+        active = false;
+        holding = false;
     }
 
-    bool isIdle() const noexcept { return stage == Stage::Idle || stage == Stage::Done; }
-    bool isReleasing() const noexcept { return stage == Stage::Release || noteOffReceived; }
-    bool isSustaining() const noexcept { return stage == Stage::Sustaining; }
-    Stage getStage() const noexcept { return stage; }
-    float getValue() const noexcept { return currentLevel; }
+    /** DCA governs voice lifetime on the hardware; DCW/DCO park and hold. */
+    bool isActive() const noexcept { return active; }
+    bool isHolding() const noexcept { return holding; }
+    bool isReleasing() const noexcept { return noteOffReceived; }
     int getCurrentStep() const noexcept { return currentStep; }
 
-    /** Advances one sample. Returns the current level (0.0-1.0). */
-    float process() noexcept
+    /** Advances one output sample and returns the hardware fixed-point
+        m_current value (DCA/DCW domain: level << 16 scale; DCO: << 11). */
+    double process() noexcept
     {
-        switch (stage)
+        if (! active)
+            return current;
+
+        // Chip envelope update. The hardware increments once per 40 kHz
+        // sample; scale so the real-time trajectory is identical at any
+        // output rate (exact integer arithmetic when sampleRate == 40000).
+        const double increment = rate * (40000.0 / sampleRate);
+
+        if (current != target)
         {
-            case Stage::Idle:
-            case Stage::Done:
-                return currentLevel;
-
-            case Stage::Sustaining:
-                return currentLevel;
-
-            case Stage::Running:
-            case Stage::Release:
+            if (! directionDown)
             {
-                // Loop through instant (zero-duration) transitions.
-                while (stepDuration <= 0.0
-                       && stage != Stage::Done
-                       && stage != Stage::Sustaining
-                       && stage != Stage::Idle)
-                {
-                    currentLevel = stepTargetLevel;
-                    advanceStep();
-                }
-
-                if (stage == Stage::Done || stage == Stage::Sustaining || stage == Stage::Idle)
-                    return currentLevel;
-
-                stepProgress += 1.0 / (stepDuration * sampleRate);
-                const float p = (float) std::min (stepProgress, 1.0);
-
-                // Linear interpolation between step start and target levels.
-                // The hardware uses constant slope (linear rate), not curves.
-                currentLevel = stepStartLevel + (stepTargetLevel - stepStartLevel) * p;
-
-                if (p >= 1.0)
-                    advanceStep();
-
-                return currentLevel;
+                if (current > target || target - current <= increment)
+                    current = target;
+                else
+                    current += increment;
+            }
+            else
+            {
+                if (current < target || current - target <= increment)
+                    current = target;
+                else
+                    current -= increment;
             }
         }
 
-        return currentLevel;
+        // Arrival: the chip raises an IRQ unless the sustain bit holds it.
+        // The firmware services the IRQ within the same sample in this model
+        // (hardware IRQ latency of a few samples is not modelled yet).
+        if (current == target && ! sustainHold)
+            onArrival();
+
+        return current;
     }
+
+    // ---- Hardware output mappings (from m_current) -------------------------
+
+    /** DCA volume table index: m_current >> 16, 0..508 at target. */
+    int dcaVolumeIndex() const noexcept
+    {
+        return std::clamp ((int) (current / 65536.0), 0, 508);
+    }
+
+    /** DCA gain from the hardware's logarithmic volume table:
+        m_volume[i] = 2^(13*i/511) (m_volume[0] = 0), applied as
+        sample = cos * m_volume[i] >> 12. Returns the gain relative to a
+        full-scale bipolar oscillator output: 2^(13*i/511 - 12), max ~1.9. */
+    static double dcaGainForIndex (int index) noexcept
+    {
+        if (index <= 0) return 0.0;
+        return std::pow (2.0, 13.0 * (double) std::min (index, 511) / 511.0 - 12.0);
+    }
+
+    double dcaGain() const noexcept { return dcaGainForIndex (dcaVolumeIndex()); }
+
+    /** DCW hardware value: m_current >> 16, 0..1016 at target. The pitch-
+        dependent dcw_limit is applied by the oscillator. */
+    int dcwHardwareValue() const noexcept
+    {
+        return std::clamp ((int) (current / 65536.0), 0, 1016);
+    }
+
+    /** DCO pitch offset in semitones: (m_current >> 11) / 512 (7.9 fixed). */
+    double dcoSemitones() const noexcept
+    {
+        return current / 1048576.0;   // 2^11 * 2^9
+    }
+
+    // ---- Static helpers (visualization, tests) ------------------------------
+
+    /** UI-domain level -> hardware fixed-point target. Applies the firmware's
+        UI->stored conversion and the kind's target shift. */
+    static double fixedTarget (Kind kind, float uiLevel) noexcept
+    {
+        const int level7 = storedLevel (kind, uiLevel);
+        switch (kind)
+        {
+            case Kind::DCA: return (double) level7 * 262144.0;   // << 18
+            case Kind::DCW: return (double) level7 * 524288.0;   // << 19
+            case Kind::DCO:
+            {
+                double t = (double) (level7 & 0x3F) * 65536.0;    // << 16
+                if ((level7 & 0x40) != 0) t *= 32.0;              // coarse << 21
+                return t;
+            }
+        }
+        return 0.0;
+    }
+
+    /** UI-domain rate -> hardware per-40kHz-sample increment (env_rate of the
+        stored rate). */
+    static double ratePerSample (Kind kind, float uiRate) noexcept
+    {
+        return envRate (storedRate (kind, uiRate));
+    }
+
+    /** Stored (register-domain) rate/level for a UI value — exposed for tests. */
+    static int storedRateForUI (Kind kind, float uiRate) noexcept { return storedRate (kind, uiRate); }
+    static int storedLevelForUI (Kind kind, float uiLevel) noexcept { return storedLevel (kind, uiLevel); }
 
 private:
-    void beginStep (int stepIndex) noexcept
+    /** Firmware UI->stored conversions (casio_cz101_v2.asm _2d70/_2d8e). */
+    static int storedRate (Kind k, float ui) noexcept
     {
-        currentStep = std::clamp (stepIndex, 0, 7);
-        stepStartLevel = currentLevel;
-        stepTargetLevel = steps[currentStep].level;
-
-        const float levelDiff = std::abs (stepTargetLevel - stepStartLevel);
-        const double fullRangeTime = secondsForRate (steps[currentStep].rate) * rateScale;
-
-        // Duration proportional to level change: full 0-1 change takes
-        // fullRangeTime, smaller changes take proportionally less time.
-        stepDuration = levelDiff * fullRangeTime;
-        stepProgress = 0.0;
-
-        // Instant transition for zero level change.
-        if (levelDiff < 0.001f || stepDuration <= 8.0 / sampleRate)
+        const int u = std::clamp ((int) std::lround (ui), 0, 99);
+        switch (k)
         {
-            currentLevel = stepTargetLevel;
-            stepDuration = 0.0;
+            case Kind::DCA: return (u * 119) / 99;
+            case Kind::DCW: return (u * 119) / 99 + 8;
+            case Kind::DCO: return (u * 127) / 99;
         }
+        return 0;
     }
 
-    void advanceStep() noexcept
+    static int storedLevel (Kind k, float ui) noexcept
     {
-        currentLevel = stepTargetLevel;
-
-        // Check for sustain point (only during note-on).
-        if (! noteOffReceived && currentStep == sustainStep && stage == Stage::Running)
+        const int u = std::clamp ((int) std::lround (ui), 0, 99);
+        switch (k)
         {
-            stage = Stage::Sustaining;
+            case Kind::DCA: return u == 0 ? 0 : u + 28;
+            case Kind::DCW: return (u * 127) / 99;
+            case Kind::DCO: return u < 64 ? u : u + 4;
+        }
+        return 0;
+    }
+
+    /** Chip rate table: per-40kHz-sample increment of m_current. */
+    static double envRate (int r) noexcept
+    {
+        return (double) ((8u | ((unsigned) r & 7u)) << (r >> 3));
+    }
+
+    /** Firmware step-register write (upd933_write_dca/dcw/dco_env_step). */
+    void writeStep (int stepIndex) noexcept
+    {
+        const int dataIdx = std::clamp (std::min (stepIndex, endStep), 0, 7);
+        const Step& s = steps[dataIdx];
+        const bool isEnd = stepIndex >= endStep;
+        const bool stepHasSustainFlag = (dataIdx == sustainStep);
+
+        int rate7 = storedRate (kind, s.rate);
+        int level7 = storedLevel (kind, s.level);
+        bool dir = s.directionDown;
+        bool sustainBit = false;
+
+        // Sustain-flag handling: the register sustain bit is set only once
+        // the firmware has marked the envelope sustained; before that the
+        // pending flag arms the arrival IRQ.
+        if (stepHasSustainFlag)
+        {
+            if (sustained)
+                sustainBit = true;
+            else
+                sustainPending = true;
+        }
+
+        switch (kind)
+        {
+            case Kind::DCA:
+            {
+                rate7 += kfOffset;                 // DCA key follow: rate += offset
+                if (rate7 > 0x7F) rate7 = 0x7F;
+                // Tone-mix DCA level offset is 0 outside Tone Mix mode.
+                if (isEnd)                          // end-step override
+                {
+                    if (rate7 > 0x66) rate7 = 0x66;
+                    dir = true;                     // down
+                    level7 = 0;
+                    sustainBit = false;             // arrival finishes the voice
+                }
+                target = (double) level7 * 262144.0;   // level << 18
+                break;
+            }
+
+            case Kind::DCW:
+            {
+                level7 -= kfOffset;                 // DCW key follow: level -= offset
+                if (level7 < 0) level7 = 0;
+                if (level7 < 7 && resonanceWave) level7 = 7;
+                if (isEnd)                          // end-step override
+                {
+                    dir = true;                     // down
+                    level7 = resonanceWave ? 7 : 0;
+                    sustainBit = true;              // park and hold
+                }
+                target = (double) level7 * 524288.0;   // level << 19
+                break;
+            }
+
+            case Kind::DCO:
+            {
+                // level7 bit 6 = coarse-units flag, bits 5-0 = level6.
+                // (The firmware's note-dependent level cap is not modelled.)
+                if (isEnd)                          // end-step override
+                {
+                    dir = true;                     // down
+                    level7 = 0;
+                    sustainBit = true;              // park and hold
+                }
+                const int level6 = level7 & 0x3F;
+                target = (double) level6 * 65536.0;    // level6 << 16
+                if ((level7 & 0x40) != 0)
+                    target *= 32.0;                    // coarse: << 5 more (<< 21)
+                break;
+            }
+        }
+
+        currentStep = stepIndex;
+        rate = envRate (rate7);
+        directionDown = dir;
+        sustainHold = sustainBit;
+        holding = false;
+    }
+
+    /** Firmware envelope IRQ handler (upd933_check_irq_dca/dcw/dco). */
+    void onArrival() noexcept
+    {
+        if (kind == Kind::DCA && currentStep >= endStep)
+        {
+            // DCA end step arrived: the voice is finished. The firmware also
+            // parks DCW/DCO at 0 here; the Voice handles that via reset on
+            // the next note-on (all envelopes start from m_current = 0).
+            active = false;
+            holding = true;
             return;
         }
 
-        // Move to next step or finish.
-        if (currentStep >= endStep)
+        if (sustainPending)
         {
-            stage = Stage::Done;
-            return;
+            // Arrived at the sustain step: mark sustained and rewrite the
+            // same step — now with the register sustain bit set, so the chip
+            // holds at the target silently.
+            sustainPending = false;
+            sustained = true;
+            writeStep (currentStep);
+            holding = true;
         }
-
-        beginStep (currentStep + 1);
-
-        // If we were releasing and hit the end, we're done.
-        if (stage == Stage::Release && currentStep > endStep)
-            stage = Stage::Done;
+        else
+        {
+            writeStep (currentStep + 1);
+        }
     }
 
+    Kind kind = Kind::DCA;
     Step steps[8];
     int endStep = 7;
     int sustainStep = -1;
+    int kfScale = 0;
+    int kfOffset = 0;
+    bool resonanceWave = false;
 
     double sampleRate = 48000.0;
-    double rateScale = 1.0;
-
-    Stage stage = Stage::Idle;
+    double current = 0.0;       // chip m_current (fixed-point domain)
+    double target = 0.0;        // chip m_target
+    double rate = 0.0;          // chip m_rate (per 40 kHz sample)
+    bool directionDown = false;
+    bool sustainHold = false;   // chip m_sustain (register sustain bit)
     int currentStep = 0;
-    float currentLevel = 0.0f;
-    float stepStartLevel = 0.0f;
-    float stepTargetLevel = 0.0f;
-    double stepDuration = 0.0;
-    double stepProgress = 0.0;
+    bool sustainPending = false; // firmware PENDING flag
+    bool sustained = false;      // firmware SUSTAINED flag
     bool noteOffReceived = false;
+    bool active = false;
+    bool holding = false;
 };
 
 } // namespace cz101

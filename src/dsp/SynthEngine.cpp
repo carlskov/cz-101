@@ -175,6 +175,19 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
             dcw = v.getDcwValue();
     }
 
+    // Diagnostic raw mode: pure hardware-absolute voice sum, nothing else.
+    if (rawMode)
+    {
+        left = mono * masterLevel;
+        right = left;
+        status.activeVoices = active;
+        status.heldNotes = held;
+        status.lastDcw = dcw;
+        const float absLevel = std::abs (left);
+        status.peakLevel = std::max (absLevel, status.peakLevel * 0.9995f);
+        return;
+    }
+
     // Gentle DC blocker: ring modulation and the resonant shapes are not
     // always symmetric around zero. Tracks the DC component with a one-pole
     // average and subtracts it. Unlike a differentiator-style blocker this
@@ -184,12 +197,18 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
     dcAvg += 0.0005f * (mono - dcAvg);
     const float blocked = mono - dcAvg;
 
+    // Output makeup gain: the voice sum is at hardware-absolute chip levels
+    // (one note ~ -17 dBFS); the real CZ-101 has an analog output stage after
+    // the chip that brings this up to line level. Approximated here with a
+    // fixed +12 dB before the polyphony compensation and safety limiter.
+    const float madeUp = blocked * 4.0f;
+
     // Loudness follows the polyphony: one note passes at unity and the gain
     // falls smoothly as voices join, so an eight-note chord stays roughly as
     // loud as a single note.
     const float targetMusic = active > 0 ? 1.0f / (1.0f + 0.45f * (float) (active - 1)) : 0.0f;
     smoothedMusic += 0.03f * (targetMusic - smoothedMusic);
-    const float music = blocked * smoothedMusic;
+    const float music = madeUp * smoothedMusic;
 
     float wetL = 0.0f;
     float wetR = 0.0f;

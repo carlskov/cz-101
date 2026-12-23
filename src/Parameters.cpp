@@ -268,11 +268,14 @@ namespace
         node.setProperty ("enabled", env.enabled, nullptr);
         node.setProperty ("endStep", env.endStep, nullptr);
         node.setProperty ("sustainStep", env.sustainStep, nullptr);
+        node.setProperty ("keyFollowScale", env.keyFollowScale, nullptr);
+        node.setProperty ("kind", env.kind, nullptr);
 
         for (int i = 0; i < 8; ++i)
         {
             node.setProperty ("rate" + juce::String (i), env.steps[i].rate, nullptr);
             node.setProperty ("level" + juce::String (i), env.steps[i].level, nullptr);
+            node.setProperty ("dir" + juce::String (i), env.steps[i].directionDown, nullptr);
         }
 
         // Replace existing child or add new one.
@@ -294,11 +297,14 @@ namespace
         env.enabled = (bool) node.getProperty ("enabled", false);
         env.endStep = (int) node.getProperty ("endStep", 7);
         env.sustainStep = (int) node.getProperty ("sustainStep", -1);
+        env.keyFollowScale = (int) node.getProperty ("keyFollowScale", 0);
+        env.kind = (int) node.getProperty ("kind", 0);
 
         for (int i = 0; i < 8; ++i)
         {
             env.steps[i].rate  = (int) node.getProperty ("rate" + juce::String (i), 0);
             env.steps[i].level = (int) node.getProperty ("level" + juce::String (i), 0);
+            env.steps[i].directionDown = (bool) node.getProperty ("dir" + juce::String (i), false);
         }
     }
 }

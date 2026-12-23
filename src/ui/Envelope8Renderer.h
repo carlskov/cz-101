@@ -46,21 +46,33 @@ public:
         data.numActiveSteps = endStep + 1;
         data.hasSustain = sustainStep >= 0;
 
-        // Compute cumulative time for each step.
-        // Step duration = |levelDiff| * secondsForRate(rate), matching DSP.
-        double cumulativeTime[9] = {};  // [0] = start, [i+1] = end of step i
-        float levels[9] = {};           // level at each boundary
-        levels[0] = 0.0f;               // envelope starts at 0
+        const auto kind = env.kind == 1 ? EnvelopeGenerator8::Kind::DCW
+                        : env.kind == 2 ? EnvelopeGenerator8::Kind::DCO
+                        :                 EnvelopeGenerator8::Kind::DCA;
 
+        // Hardware timing model: each step moves the fixed-point current
+        // toward its target by env_rate(storedRate) per 40 kHz sample, so a
+        // step's duration is proportional to |target - current| / rate.
+        // The end step is drawn with the hardware's end-step override (all
+        // three envelope kinds are forced down to level 0 at the end step).
+        // Y stays in the UI 0-99 domain for editing intuitiveness.
+        double cumulativeTime[9] = {};  // [0] = start, [i+1] = end of step i
+        float levels[9] = {};           // UI-domain level at each boundary
+        levels[0] = 0.0f;
+
+        double currentFixed = 0.0;
         for (int i = 0; i <= endStep; ++i)
         {
-            const float targetLevel = (float) env.steps[i].level / 99.0f;
-            const float levelDiff = std::abs (targetLevel - levels[i]);
-            const double fullRangeTime = EnvelopeGenerator8::secondsForRate ((float) env.steps[i].rate);
-            const double stepDuration = levelDiff * fullRangeTime;
+            const bool isEnd = (i == endStep);
+            const double targetFixed = isEnd ? 0.0
+                : EnvelopeGenerator8::fixedTarget (kind, (float) env.steps[i].level);
+            const double rate = EnvelopeGenerator8::ratePerSample (kind, (float) env.steps[i].rate);
+            const double stepDuration = rate > 0.0
+                ? std::abs (targetFixed - currentFixed) / rate : 0.0;
 
             cumulativeTime[i + 1] = cumulativeTime[i] + stepDuration;
-            levels[i + 1] = targetLevel;
+            levels[i + 1] = isEnd ? 0.0f : (float) env.steps[i].level / 99.0f;
+            currentFixed = targetFixed;
         }
 
         const double totalTime = cumulativeTime[endStep + 1];

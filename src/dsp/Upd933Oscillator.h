@@ -36,11 +36,11 @@ public:
         Saw        = 0,
         Square     = 1,
         Pulse      = 2,
-        DoubleSine = 3,
-        SawPulse   = 4,
-        Reso1      = 5,
-        Reso2      = 6,
-        Reso3      = 7
+        Silent     = 3,   // undocumented: phase stays 0 (MAME mame0285)
+        DoubleSine = 4,
+        SawPulse   = 5,
+        Resonance  = 6,
+        DoublePulse = 7   // undocumented
     };
 
     enum class Window : int
@@ -72,7 +72,7 @@ public:
         @param wave0      Waveform for even cycles (0-7)
         @param wave1      Waveform for odd cycles (0-7), set equal to wave0 for steady
         @param window     Window function (0-7)
-        @param dcw        Phase distortion amount, 0.0 (sine) to 1.0 (max distortion)
+        @param dcw        Phase distortion amount, 0.0 (sine) to 1.0 (hardware max 1016)
         @param volume     Volume, 0.0 to 1.0 (exponential curve applied internally)
         @returns          Bipolar sample, nominally -1.0 to +1.0
     */
@@ -84,16 +84,20 @@ public:
         const int waveSel = ((int) phase) & 1;
         const int wave = (waveSel == 0 ? wave0 : wave1) & 7;
 
-        // Hardware dcw_limit: higher notes get less distortion to prevent aliasing.
-        // dcw_limit = 0x400 - min(0x400, step >> 18)
-        // where step = (freq/sampleRate) * 0x800 * (1<<20) in hardware fixed-point.
-        // step >> 18 = (freq/sampleRate) * 0x2000
-        const double stepShifted = (freqHz / sampleRate) * 8192.0;  // 0x2000
+        // Hardware dcw_limit: higher notes get less distortion to prevent
+        // aliasing. The chip always runs at 40 kHz internally:
+        //   dcw_limit = 0x400 - min(0x400, step >> 18)
+        //   step = 2^20 * freq * 0x800 / 40000  =>  step >> 18 = freq * 8192/40000
+        // (independent of the output sample rate — this is the chip's own
+        // anti-aliasing limit, so we use the hardware's fixed 40 kHz formula).
+        const double stepShifted = freqHz * (8192.0 / 40000.0);
         const int dcwLimit = pivotCenter - (int) std::min ((double) pivotCenter, stepShifted);
 
-        // DCW: 0.0-1.0 maps to hardware 0-0x400, limited by frequency
-        const int dcwHw = std::min ((int) (dcw * (float) pivotCenter), dcwLimit);
-        const int pivot = std::max (1, pivotCenter - dcwHw);  // clamp to prevent div-by-zero
+        // DCW: 0.0-1.0 maps to the hardware envelope range 0-1016
+        // (level7 << 3 at target), limited by frequency. pivot = 0x400 - dcw
+        // stays >= 8 because dcw <= 1016.
+        const int dcwHw = std::min ((int) (dcw * 1016.0f), dcwLimit);
+        const int pivot = std::max (8, pivotCenter - dcwHw);
 
         // Waveform phase warping (hardware algorithm)
         const int warpedPhase = warpPhase (cyclePos, wave, pivot, dcwHw);
@@ -101,10 +105,16 @@ public:
         // Read cosine table (normalized to -1..+1)
         float sample = cosineTable()[(size_t) warpedPhase];
 
-        // Window function
-        const int win = computeWindow (cyclePos, window & 7);
-        if (win != 0)
-            sample *= (float) (tableSize - win) / (float) tableSize;
+        // Window function. Wave 3 (silent, undocumented) skips windowing:
+        // on the hardware the window multiplies the unipolar cosine value,
+        // which is 0 at phase 0, so case 3 outputs only the constant
+        // centering offset regardless of window (MAME mame0285 upd933.cpp).
+        if (wave != 3)
+        {
+            const int win = computeWindow (cyclePos, window & 7);
+            if (win != 0)
+                sample *= (float) (tableSize - win) / (float) tableSize;
+        }
 
         // Volume (exponential curve from hardware)
         sample *= volumeCurve (volume);
@@ -128,7 +138,7 @@ public:
     static const char* waveName (int wave) noexcept
     {
         static const char* names[] = {
-            "SAW", "SQR", "PLS", "DBL", "S/P", "RES1", "RES2", "RES3"
+            "SAW", "SQR", "PLS", "---", "DBL", "S/P", "RES", "DBL-P"
         };
         return names[wave & 7];
     }
@@ -178,18 +188,18 @@ public:
                     phase = 0x7ff;
                 break;
 
-            case 3: // DOUBLE SINE (no warp)
-                phase = pos;
+            case 3: // SILENT (undocumented) — phase stays 0 (MAME mame0285)
+                phase = 0;
                 break;
 
-            case 4: // SAW/PULSE
+            case 4: // DOUBLE SINE
                 if (pos < pivot)
                     phase = pos * 0x800 / pivot;
                 else
                     phase = (pos - pivot) * 0x800 / (0x800 - pivot);
                 break;
 
-            case 5: // RESONANCE 1
+            case 5: // SAW/PULSE
                 if (pos < 0x400)
                     phase = pos;
                 else if (pos < (pivot + 0x400))
@@ -198,11 +208,11 @@ public:
                     phase = 0x7ff;
                 break;
 
-            case 6: // RESONANCE 2 (additive)
+            case 6: // RESONANCE (frequency multiplier by DCW, hardsync)
                 phase = (pos + ((pos * dcwHw) >> 6)) & 0x7ff;
                 break;
 
-            case 7: // RESONANCE 3
+            case 7: // DOUBLE PULSE (undocumented)
                 if ((pos & 0x3ff) < pivot)
                     phase = (pos & 0x3ff) * 0x400 / pivot;
                 else

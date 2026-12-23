@@ -248,9 +248,15 @@ TEST_CASE (upd933_low_dcw_is_continuous)
 
 TEST_CASE (upd933_wave_names_are_correct)
 {
+    // MAME mame0285 uPD933 transfer-function case order (verified against
+    // the chip emulation and docs/reference/upd933_ref.cpp):
+    // 0 saw, 1 square, 2 pulse, 3 silent (undocumented), 4 double sine,
+    // 5 saw/pulse, 6 resonance, 7 double pulse (undocumented).
     CHECK (std::string (cz101::Upd933Oscillator::waveName (0)) == "SAW");
-    CHECK (std::string (cz101::Upd933Oscillator::waveName (3)) == "DBL");
-    CHECK (std::string (cz101::Upd933Oscillator::waveName (7)) == "RES3");
+    CHECK (std::string (cz101::Upd933Oscillator::waveName (3)) == "---");
+    CHECK (std::string (cz101::Upd933Oscillator::waveName (4)) == "DBL");
+    CHECK (std::string (cz101::Upd933Oscillator::waveName (6)) == "RES");
+    CHECK (std::string (cz101::Upd933Oscillator::waveName (7)) == "DBL-P");
 }
 
 TEST_CASE (engine_upd933_mode_produces_sound)
@@ -510,8 +516,9 @@ TEST_CASE (engine_output_is_deterministic)
 
 TEST_CASE (pitchmath_helpers)
 {
-    CHECK_NEAR (cz101::pitchmath::noteToHz (69), 440.0, 0.01);
-    CHECK_NEAR (cz101::pitchmath::noteToHz (81), 880.0, 0.01);
+    // Hardware tuning: the uPD933 pitch table is built around A4 = 442 Hz.
+    CHECK_NEAR (cz101::pitchmath::noteToHz (69), 442.0, 0.01);
+    CHECK_NEAR (cz101::pitchmath::noteToHz (81), 884.0, 0.01);
     CHECK_NEAR (cz101::pitchmath::detuneCents (50), 0.0, 1.0e-9);
     CHECK (cz101::pitchmath::detuneCents (99) > 0.0);
     CHECK (cz101::pitchmath::detuneCents (0) < 0.0);
@@ -520,6 +527,17 @@ TEST_CASE (pitchmath_helpers)
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 90), 83.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 6), 99.0, 1.0e-6);   // clamped
     CHECK_NEAR (cz101::pitchmath::dcwForNote (0, 9, 6), 27.0, 1.0e-6);
+
+    // Hardware key follow: offset = high_byte(curve[clamp(note-36,0,60)] * scale).
+    // C4 (60) -> index 24 -> curve 12; DCA scale 0x11 (17) -> (12*17)>>8 = 0;
+    // DCW scale 0x2C (44) -> (12*44)>>8 = 2.
+    CHECK (cz101::pitchmath::keyFollowOffset (60, 0x11) == 0);
+    CHECK (cz101::pitchmath::keyFollowOffset (60, 0x2C) == 2);
+    CHECK (cz101::pitchmath::keyFollowOffset (60, 0) == 0);
+    // High note: C6 (84) -> index 48 -> curve 61; (61*255)>>8 = 60.
+    CHECK (cz101::pitchmath::keyFollowOffset (84, 255) == 60);
+    // Low notes clamp to index 0 (curve 0) -> offset 0.
+    CHECK (cz101::pitchmath::keyFollowOffset (20, 255) == 0);
 }
 
 // ---- Sysex parser -----------------------------------------------------------
@@ -610,11 +628,15 @@ TEST_CASE (sysex_parser_factory_presets_produce_valid_patches)
 //==============================================================================
 TEST_CASE (envelope8_plays_through_steps_to_end)
 {
+    // Hardware semantics: steps 0..end-1 play normally; the END step is
+    // overridden (DCA: forced down to level 0) and its arrival finishes the
+    // envelope. With ascending targets the envelope rises through the steps
+    // then falls to 0 at the end step.
     cz101::EnvelopeGenerator8 env;
-    env.setSampleRate (48000.0);
+    env.setKind (cz101::EnvelopeGenerator8::Kind::DCA);
+    env.setSampleRate (40000.0);
 
     cz101::EnvelopeGenerator8::Step steps[8];
-    // Simple ascending envelope: each step targets a higher level.
     for (int i = 0; i < 8; ++i)
     {
         steps[i].rate  = 99.0f;  // fastest rate
@@ -624,25 +646,31 @@ TEST_CASE (envelope8_plays_through_steps_to_end)
     env.setSteps (steps, 7, -1);  // end at step 7, no sustain
     env.start();
 
-    CHECK (! env.isIdle());
+    CHECK (env.isActive());
 
     // Run for enough samples to complete all steps (fast rate = short time).
-    float lastValue = 0.0f;
-    for (int i = 0; i < 48000; ++i)  // 1 second
+    double maxValue = 0.0;
+    for (int i = 0; i < 40000; ++i)  // 1 second
     {
-        lastValue = env.process();
-        CHECK (lastValue >= 0.0f && lastValue <= 1.0f);
+        const double v = env.process();
+        maxValue = std::max (maxValue, v);
     }
 
-    // After 1 second at rate 99, should have reached the final level.
-    CHECK (env.isIdle());
-    CHECK (lastValue > 0.9f);  // close to step 7's level (96/99)
+    // The envelope climbed through the steps (step 6 targets UI 84) ...
+    const double step6Target = cz101::EnvelopeGenerator8::fixedTarget (
+        cz101::EnvelopeGenerator8::Kind::DCA, 84.0f);
+    CHECK (maxValue >= step6Target * 0.99);
+
+    // ... then the end-step override drove it to 0 and finished the voice.
+    CHECK (! env.isActive());
+    CHECK (std::abs (env.process()) < 1.0);
 }
 
 TEST_CASE (envelope8_sustain_holds_until_release)
 {
     cz101::EnvelopeGenerator8 env;
-    env.setSampleRate (48000.0);
+    env.setKind (cz101::EnvelopeGenerator8::Kind::DCA);
+    env.setSampleRate (40000.0);
 
     cz101::EnvelopeGenerator8::Step steps[8];
     for (int i = 0; i < 8; ++i)
@@ -651,41 +679,45 @@ TEST_CASE (envelope8_sustain_holds_until_release)
         steps[i].level = (float) (i + 1) * 12.0f;
     }
 
-    env.setSteps (steps, 7, 2);  // sustain at step 2
+    env.setSteps (steps, 7, 2);  // sustain flag on step 2
     env.start();
 
     // Run past the sustain point.
-    float sustainValue = 0.0f;
-    for (int i = 0; i < 24000; ++i)  // 0.5 second
+    double sustainValue = 0.0;
+    for (int i = 0; i < 20000; ++i)  // 0.5 second
         sustainValue = env.process();
 
-    // Should be holding at sustain step 2's level (36/99).
-    CHECK (env.isSustaining());
-    const float expectedSustain = 36.0f / 99.0f;
-    CHECK (std::abs (sustainValue - expectedSustain) < 0.05f);
+    // Should be holding at sustain step 2's target (UI 36).
+    CHECK (env.isHolding());
+    const double expectedSustain = cz101::EnvelopeGenerator8::fixedTarget (
+        cz101::EnvelopeGenerator8::Kind::DCA, 36.0f);
+    CHECK (std::abs (sustainValue - expectedSustain) < 1.0);
 
-    // Hold for another 0.5 second — value should not change.
-    for (int i = 0; i < 24000; ++i)
+    // Hold for another 0.5 second — value must not change.
+    for (int i = 0; i < 20000; ++i)
         sustainValue = env.process();
-    CHECK (std::abs (sustainValue - expectedSustain) < 0.05f);
+    CHECK (std::abs (sustainValue - expectedSustain) < 1.0);
 
-    // Release — should continue to end step.
+    // Release — a sustained envelope continues from the step after sustain,
+    // plays through to the end step (forced to 0) and finishes.
     env.release();
     CHECK (env.isReleasing());
 
-    for (int i = 0; i < 48000; ++i)
+    for (int i = 0; i < 40000; ++i)
         sustainValue = env.process();
 
-    CHECK (env.isIdle());
+    CHECK (! env.isActive());
 }
 
 TEST_CASE (envelope8_rate_controls_speed)
 {
-    // Fast rate should reach target faster than slow rate.
+    // Hardware rate curve: env_rate(r) = (8|(r&7))<<(r>>3) per 40 kHz sample.
+    // Fast rate should reach the target much sooner than a slow rate.
     const auto timeToReach = [] (float rate)
     {
         cz101::EnvelopeGenerator8 env;
-        env.setSampleRate (48000.0);
+        env.setKind (cz101::EnvelopeGenerator8::Kind::DCA);
+        env.setSampleRate (40000.0);
 
         cz101::EnvelopeGenerator8::Step steps[8];
         for (int i = 0; i < 8; ++i)
@@ -694,32 +726,40 @@ TEST_CASE (envelope8_rate_controls_speed)
             steps[i].level = 99.0f;
         }
 
-        env.setSteps (steps, 0, -1);  // single step to full level
+        env.setSteps (steps, 1, -1);  // step 0 plays, step 1 is the end step
         env.start();
 
-        for (int i = 0; i < 48000 * 10; ++i)  // up to 10 seconds
+        const double target = cz101::EnvelopeGenerator8::fixedTarget (
+            cz101::EnvelopeGenerator8::Kind::DCA, 99.0f);
+
+        for (int i = 0; i < 40000 * 10; ++i)  // up to 10 seconds
         {
-            if (env.process() >= 0.99f)
+            if (env.process() >= target)
                 return i;
         }
-        return 48000 * 10;
+        return 40000 * 10;
     };
 
     const int fastSamples = timeToReach (99.0f);
-    const int slowSamples = timeToReach (10.0f);
+    const int slowSamples = timeToReach (50.0f);
 
     CHECK (fastSamples < slowSamples);
-    CHECK (fastSamples < 48000);  // fast: under 1 second
+    CHECK (fastSamples < 40000);  // fast: under 1 second
+    // Hardware-exact check: rate 99 -> stored 119 -> env_rate 245760;
+    // target 127<<18 = 33292288 -> 136 samples (ceil).
+    CHECK (std::abs (fastSamples - 136) <= 2);
 }
 
 TEST_CASE (envelope8_zero_level_change_is_instant)
 {
     cz101::EnvelopeGenerator8 env;
-    env.setSampleRate (48000.0);
+    env.setKind (cz101::EnvelopeGenerator8::Kind::DCA);
+    env.setSampleRate (40000.0);
 
     cz101::EnvelopeGenerator8::Step steps[8];
     // All steps target level 0 — same as the starting level.
-    // Every transition is zero-change, so the envelope should finish instantly.
+    // Every transition is zero-distance, so the envelope walks through the
+    // steps one arrival per sample and finishes almost immediately.
     for (int i = 0; i < 8; ++i)
     {
         steps[i].rate  = 50.0f;
@@ -729,10 +769,11 @@ TEST_CASE (envelope8_zero_level_change_is_instant)
     env.setSteps (steps, 7, -1);
     env.start();
 
-    // First process should jump through all steps instantly (no level change).
-    const float v = env.process();
-    CHECK (std::abs (v) < 0.01f);
-    CHECK (env.isIdle());
+    for (int i = 0; i < 16; ++i)
+        env.process();
+
+    CHECK (std::abs (env.process()) < 1.0);
+    CHECK (! env.isActive());
 }
 
 TEST_CASE (rom_presets_have_8stage_envelopes_enabled)

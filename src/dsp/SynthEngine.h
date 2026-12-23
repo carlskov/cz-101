@@ -42,6 +42,11 @@ public:
     void setMasterLevel (float gain) noexcept { masterLevel = std::clamp (gain, 0.0f, 1.0f); }
     void setChorusAmount (float amount) noexcept { chorus.setAmount (amount); }
 
+    /** Diagnostic raw mode: output the pure voice sum (hardware-absolute chip
+        levels) with no DC blocker, polyphony gain, chorus, master smoothing
+        or safety limiter. Used for sample-exact comparison against MAME. */
+    void setRawMode (bool enabled) noexcept { rawMode = enabled; }
+
     /** Pitch bend offset in semitones (from MIDI pitch wheel + bend range).
         Forwarded to all active voices so held notes respond in real-time. */
     void setPitchBend (float semitones) noexcept;
@@ -66,6 +71,7 @@ private:
     float masterLevel = 0.5f;
     float smoothedMaster = 0.5f;
     float smoothedMusic = 0.05f;
+    bool rawMode = false;
     uint64_t noteCounter = 0;
     uint64_t lastTriggered = 0;
     float dcAvg = 0.0f;

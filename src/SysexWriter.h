@@ -46,9 +46,10 @@ private:
     // Reverse of SysexParser::decodeLevel.
     static int encodeLevel (char kind, int level);
 
-    // Encode waveform byte pair for one line.
+    // Encode waveform byte pair for one line (identity code mapping).
+    // modulation = raw byte15 bits 5-2 (ring 0x20, pitch-mod 0x10, noise 0x08, mute 0x04).
     static void encodeWaveform (std::array<uint8_t, 128>& data, int offset,
-                                int wave, int modulation);
+                                const Patch::Line& line, int modulation);
 
     // Nibble-encode 128 bytes of patch data into 256 sysex bytes.
     static std::vector<uint8_t> nibbleEncode (const std::array<uint8_t, 128>& raw);

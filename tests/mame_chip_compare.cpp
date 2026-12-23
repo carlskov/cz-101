@@ -11,10 +11,11 @@
 //   This confirms the complete signal chain (register programming ->
 //   envelope -> phase accumulator -> warping -> cosine table -> output)
 //   produces equivalent waveforms.
-// - Wave 3 (DBL): MAME reference produces constant output (corr=nan).
-//   The extracted reference does `break` in case 3, leaving phase=0.
-//   This is a transcription error — our implementation (phase=pos) is
-//   correct for double-sine behavior.
+// - Wave 3 (silent, undocumented): verified against MAME mame0285
+//   src/devices/sound/upd933.cpp — case 3 does `break`, leaving phase=0,
+//   so the chip outputs a constant (the centering offset). Correlation is
+//   undefined for a constant signal, so wave 3 is checked separately below
+//   (both models must produce constant, window-independent output).
 // - Windowed output: phase drift between MAME's fixed-point accumulator
 //   and our floating-point accumulator causes sample-level misalignment
 //   over long comparison windows. Window functions are phase-sensitive,
@@ -78,7 +79,7 @@ int main()
 
     // Focus on window=0 (no windowing) where phase drift is minimal.
     // This verifies the complete signal chain produces equivalent waveforms.
-    const int waves[] = { 0, 1, 2, 4, 5, 6, 7 };  // Skip wave 3 (MAME ref bug)
+    const int waves[] = { 0, 1, 2, 4, 5, 6, 7 };  // Wave 3 checked separately (constant output)
     const int dcwLevels[] = { 0, 512, 1024 };
     const int pitchNote = 62;
 
@@ -155,9 +156,62 @@ int main()
         }
     }
 
+    // Wave 3 (silent, undocumented): both models must produce constant,
+    // window-independent output (MAME mame0285 upd933.cpp case 3: `break`
+    // leaves phase=0; the unipolar cosine[0]=0 survives windowing as 0 and
+    // only the end-centering offset remains).
+    printf ("\nWave 3 constant-output check:\n");
+    for (int window : { 0, 5 })
+    {
+        Upd933 chip;
+        u64 tick = 0;
+        chip.device_reset (tick);
+        tick += TICKS_PER_SAMPLE;
+        const double freq = programVoice (chip, 3, window, 512, pitchNote, tick);
+        for (int i = 0; i < SETTLE_SAMPLES; ++i)
+        {
+            chip.generate();
+            tick += TICKS_PER_SAMPLE;
+        }
+        double mameMean = 0.0, mameDev = 0.0;
+        std::vector<s32> mameOut (NUM_SAMPLES);
+        for (int i = 0; i < NUM_SAMPLES; ++i)
+        {
+            mameOut[(size_t) i] = chip.generate();
+            tick += TICKS_PER_SAMPLE;
+            mameMean += mameOut[(size_t) i];
+        }
+        mameMean /= NUM_SAMPLES;
+        for (int i = 0; i < NUM_SAMPLES; ++i)
+            mameDev = std::max (mameDev, std::abs ((double) mameOut[(size_t) i] - mameMean));
+
+        cz101::Upd933Oscillator osc;
+        osc.setSampleRate (SAMPLE_RATE);
+        osc.reset (0.0);
+        for (int i = 0; i < SETTLE_SAMPLES; ++i)
+            osc.process (freq, 3, 3, window, 0.5f, 1.0f);
+        std::vector<float> ourOut (NUM_SAMPLES);
+        double ourMean = 0.0;
+        for (int i = 0; i < NUM_SAMPLES; ++i)
+        {
+            ourOut[(size_t) i] = osc.process (freq, 3, 3, window, 0.5f, 1.0f);
+            ourMean += ourOut[(size_t) i];
+        }
+        ourMean /= NUM_SAMPLES;
+        double ourDev = 0.0;
+        for (int i = 0; i < NUM_SAMPLES; ++i)
+            ourDev = std::max (ourDev, (double) std::abs (ourOut[(size_t) i] - (float) ourMean));
+
+        const bool ok = mameDev < 1.0 && ourDev < 1e-5;
+        printf ("  window=%d: mame max dev=%.3f, ours max dev=%.6f %s\n",
+                window, mameDev, ourDev, ok ? "OK (constant)" : "FAIL");
+        if (ok) ++passed; else ++failed;
+    }
+
     printf ("\n=== Summary ===\n");
     printf ("Passed: %d, Low correlation: %d\n", passed, failed);
-    printf ("Note: Wave 3 (DBL) excluded — MAME reference has a transcription bug.\n");
+    printf ("Note: Wave 3 verified separately above (constant output — MAME mame0285\n");
+    printf ("      case 3 is silent/undocumented, not a transcription bug).\n");
     printf ("Note: Windowed output excluded — phase drift between fixed-point\n");
     printf ("      and floating-point accumulators causes misalignment.\n");
     printf ("      Window formulas themselves verified by upd933_mame_compare.\n");

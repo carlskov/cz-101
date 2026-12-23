@@ -58,12 +58,15 @@ public:
 
     struct LineData
     {
-        int wave1 = 0;          // 0-7: SAW,SQR,PLS,DBL,S/P,RES1,RES2,RES3
+        int wave1 = 0;          // 0-7: chip transfer-function case (identity with patch code)
         int wave2 = 0;          // second waveform (if present)
         bool wave2Present = false;
-        int modulation = 0;     // 0=none, 4=ring, 3=noise
+        int window = 0;         // 0-7 window function
+        int modulation = 0;     // raw modulation bits (byte15 bits 5-2)
         int dcaKeyFollow = 0;   // 0-9
+        int dcaKeyFollowScale = 0; // raw patch scale byte (hardware KF offset math)
         int dcwKeyFollow = 0;   // 0-9
+        int dcwKeyFollowScale = 0; // raw patch scale byte
         Envelope dca;
         Envelope dcw;
         Envelope dco;
@@ -74,7 +77,8 @@ public:
         int lineSelect = 0;     // 0=1, 1=2, 2=1+1', 3=1+2'
         int octave = 0;         // 0=0, 1=+1, 2=-1
         int detunePolarity = 0; // 0=+, 1=-
-        int detuneFine = 0;     // 0-60
+        int detuneFine = 0;     // 0-60 (UI linear value)
+        int detuneFineByte = 0; // raw serialized fine byte (hardware 8.8 fraction)
         int detuneOctave = 0;   // 0-3
         int detuneNote = 0;     // 0-11
         int vibratoWave = 1;    // 1-4

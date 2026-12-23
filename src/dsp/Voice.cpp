@@ -76,23 +76,36 @@ void Voice::setPatch (const Patch& newPatch) noexcept
     // Forward 8-stage envelope data to the DSP.
     if (patch.use8StageEnvelopes)
     {
-        const auto loadEnv = [] (EnvelopeGenerator8& gen, const Patch::Envelope8Data& data)
+        const auto loadEnv = [] (EnvelopeGenerator8& gen, EnvelopeGenerator8::Kind kind,
+                                 const Patch::Envelope8Data& data, bool resonanceWave)
         {
             EnvelopeGenerator8::Step steps[8];
             for (int i = 0; i < 8; ++i)
             {
                 steps[i].rate  = (float) data.steps[i].rate;
                 steps[i].level = (float) data.steps[i].level;
+                steps[i].directionDown = data.steps[i].directionDown;
             }
+            gen.setKind (kind);
             gen.setSteps (steps, data.endStep, data.sustainStep);
+            gen.setKeyFollowScale (data.keyFollowScale);
+            gen.setResonanceWave (resonanceWave);
         };
 
-        if (patch.dcaEnv8.enabled) loadEnv (dca8, patch.dcaEnv8);
-        if (patch.dcwEnv8.enabled) loadEnv (dcw8, patch.dcwEnv8);
-        if (patch.dcoEnv8.enabled) loadEnv (dco8, patch.dcoEnv8);
-        if (patch.dcaEnv8Line2.enabled) loadEnv (dca8Line2, patch.dcaEnv8Line2);
-        if (patch.dcwEnv8Line2.enabled) loadEnv (dcw8Line2, patch.dcwEnv8Line2);
-        if (patch.dcoEnv8Line2.enabled) loadEnv (dco8Line2, patch.dcoEnv8Line2);
+        // Resonance waves (chip case 6) clamp DCW levels to >= 7 on the
+        // hardware. Line select 1+1' plays line 1's waveforms on both lines.
+        const bool reso1 = patch.line1.wave == 6
+                           || (patch.line1.wave2Present && patch.line1.wave2 == 6);
+        const bool reso2 = patch.lineSelect == 2 ? reso1
+                           : (patch.line2.wave == 6
+                              || (patch.line2.wave2Present && patch.line2.wave2 == 6));
+
+        if (patch.dcaEnv8.enabled) loadEnv (dca8, EnvelopeGenerator8::Kind::DCA, patch.dcaEnv8, reso1);
+        if (patch.dcwEnv8.enabled) loadEnv (dcw8, EnvelopeGenerator8::Kind::DCW, patch.dcwEnv8, reso1);
+        if (patch.dcoEnv8.enabled) loadEnv (dco8, EnvelopeGenerator8::Kind::DCO, patch.dcoEnv8, reso1);
+        if (patch.dcaEnv8Line2.enabled) loadEnv (dca8Line2, EnvelopeGenerator8::Kind::DCA, patch.dcaEnv8Line2, reso2);
+        if (patch.dcwEnv8Line2.enabled) loadEnv (dcw8Line2, EnvelopeGenerator8::Kind::DCW, patch.dcwEnv8Line2, reso2);
+        if (patch.dcoEnv8Line2.enabled) loadEnv (dco8Line2, EnvelopeGenerator8::Kind::DCO, patch.dcoEnv8Line2, reso2);
     }
 }
 
@@ -130,28 +143,29 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
     const float velDepth = (float) patch.dcaVelocity / 3.0f;
     gain = 1.0f - velDepth + velDepth * vel;
 
-    // DCA KEY FOLLOW (0-9): shortens the envelope as notes rise, 0 = off. The
-    // scale is a duration multiplier, so it shrinks as the note rises.
-    const double keyScale = std::pow (2.0, (double) (60 - note) / 36.0 * (double) patch.dcaKeyFollow / 9.0);
-
+    // Hardware key follow: computed once per note-on from the patch's KF
+    // scale bytes and the firmware's scaling curve (DCA rate offset,
+    // DCW level offset). Replaces the old duration-multiplier approximation.
     if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
     {
-        dca8.setKeyScaling (keyScale);
+        dca8.setKeyFollowNote (note);
         dca8.start();
-        if (patch.dcwEnv8.enabled) dcw8.start();
+        if (patch.dcwEnv8.enabled) { dcw8.setKeyFollowNote (note); dcw8.start(); }
         if (patch.dcoEnv8.enabled) dco8.start();
 
         // Line 2 envelopes (independent from line 1 on hardware).
         if (patch.dcaEnv8Line2.enabled)
         {
-            dca8Line2.setKeyScaling (keyScale);
+            dca8Line2.setKeyFollowNote (note);
             dca8Line2.start();
         }
-        if (patch.dcwEnv8Line2.enabled) dcw8Line2.start();
+        if (patch.dcwEnv8Line2.enabled) { dcw8Line2.setKeyFollowNote (note); dcw8Line2.start(); }
         if (patch.dcoEnv8Line2.enabled) dco8Line2.start();
     }
     else
     {
+        // ADSR fallback path keeps the old key-scaling approximation.
+        const double keyScale = std::pow (2.0, (double) (60 - note) / 36.0 * (double) patch.dcaKeyFollow / 9.0);
         dca.setKeyScaling (keyScale);
         dca.setAttackPeakFraction (1.0f);
         dca.start();
@@ -211,10 +225,10 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcoEnv8.enabled)
     {
-        // DCO envelope level 0.0-1.0 maps to 0..+12 semitones pitch deviation.
-        // Hardware: level 0 = base pitch, higher levels = upward pitch sweep.
-        const float dcoLevel = dco8.process();
-        semitones1 += dcoLevel * 12.0f;
+        // Hardware DCO: pitch offset = (m_current >> 11) / 512 semitones
+        // (fine units: level6 * 6.25 cents; coarse: level6 * 2 semitones).
+        dco8.process();
+        semitones1 += (float) dco8.dcoSemitones();
     }
     else if (pitchEnvDuration > 0.0 && pitchEnvProgress < 1.0)
     {
@@ -229,8 +243,8 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcoEnv8Line2.enabled)
     {
-        const float dcoLevel = dco8Line2.process();
-        semitones2 += dcoLevel * 12.0f;
+        dco8Line2.process();
+        semitones2 += (float) dco8Line2.dcoSemitones();
     }
     else
     {
@@ -243,8 +257,11 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcwEnv8.enabled)
     {
-        const float dcwLevel = dcw8.process() * 99.0f;
-        amount1 = pitchmath::dcwForNote ((int) std::lround (dcwLevel), patch.dcwKeyFollow, note);
+        dcw8.process();
+        // Hardware DCW value 0-1016 (key follow already applied inside the
+        // envelope). Kept in the UI 0-99 domain for display; the oscillator
+        // receives it normalized and applies the pitch-dependent dcw_limit.
+        amount1 = (float) dcw8.dcwHardwareValue() * (99.0f / 1016.0f);
     }
     else
     {
@@ -260,8 +277,8 @@ void Voice::renderInto (float& outMono) noexcept
 
     if (use8Stage && patch.dcwEnv8Line2.enabled)
     {
-        const float dcwLevel = dcw8Line2.process() * 99.0f;
-        amount2 = pitchmath::dcwForNote ((int) std::lround (dcwLevel), patch.dcwKeyFollow, note);
+        dcw8Line2.process();
+        amount2 = (float) dcw8Line2.dcwHardwareValue() * (99.0f / 1016.0f);
     }
     else
     {
@@ -297,33 +314,41 @@ void Voice::renderInto (float& outMono) noexcept
     const bool muteLine2 = (patch.lineSelect == 0);
 
     // ---- Line 1: DCA envelope ----------------------------------------------
-    float dcaEnv1 = 0.0f;
+    // 8-stage path: hardware fixed-point envelope driving the chip's
+    // logarithmic volume table (gain = 2^(13*index/511 - 12), index =
+    // m_current >> 16). The ADSR fallback keeps the old linear 0-1 gain.
+    float dcaGain1 = 0.0f;
     if (use8Stage && patch.dcaEnv8.enabled)
-        dcaEnv1 = dca8.process();
+    {
+        dca8.process();
+        dcaGain1 = (float) dca8.dcaGain();
+    }
     else
-        dcaEnv1 = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay,
-                               (float) patch.dcaSustain, (float) patch.dcaRelease);
+        dcaGain1 = dca.process ((float) patch.dcaAttack, (float) patch.dcaDecay,
+                                (float) patch.dcaSustain, (float) patch.dcaRelease);
 
     // ---- Line 2: DCA envelope (independent in 8-stage mode) -----------------
-    float dcaEnv2 = 0.0f;
+    float dcaGain2 = 0.0f;
     if (use8Stage && patch.dcaEnv8Line2.enabled)
-        dcaEnv2 = dca8Line2.process();
+    {
+        dca8Line2.process();
+        dcaGain2 = (float) dca8Line2.dcaGain();
+    }
     else
-        dcaEnv2 = dcaEnv1;  // ADSR fallback: share line 1's DCA
+        dcaGain2 = dcaGain1;  // ADSR fallback: share line 1's DCA
 
     if (use8Stage && patch.dcaEnv8.enabled)
     {
-        // 8-stage envelope is already sample-smooth (linear interpolation
-        // per sample). Apply directly without additional smoothing — the
-        // hardware DCA has no extra lowpass on the envelope path.
-        smoothedGain = dcaEnv1;
-        smoothedGainLine2 = dcaEnv2;
+        // Hardware DCA is sample-smooth by construction (per-sample fixed-
+        // point accumulation) — no additional smoothing on the envelope path.
+        smoothedGain = dcaGain1;
+        smoothedGainLine2 = dcaGain2;
     }
     else
     {
         // ADSR path: smooth to prevent zipper noise from parameter changes.
-        smoothedGain += 0.005f * (dcaEnv1 - smoothedGain);
-        smoothedGainLine2 += 0.005f * (dcaEnv2 - smoothedGainLine2);
+        smoothedGain += 0.005f * (dcaGain1 - smoothedGain);
+        smoothedGainLine2 += 0.005f * (dcaGain2 - smoothedGainLine2);
     }
 
     // ---- Oscillators --------------------------------------------------------
@@ -337,14 +362,19 @@ void Voice::renderInto (float& outMono) noexcept
         const float dcwNorm2 = std::clamp (amount2 / 99.0f, 0.0f, 1.0f);
         const float vol1 = upd933Volume (patch.line1.level);
         const float vol2 = upd933Volume (patch.line2.level);
-        const int w1 = std::clamp (patch.line1.wave, 0, 7);
-        // 1+1' mode: line 2 uses line 1's waveform (detuned copy)
-        const int w2 = patch.lineSelect == 2 ? w1 : std::clamp (patch.line2.wave, 0, 7);
+        // Dual-waveform alternation: the chip alternates wave[0]/wave[1] each
+        // cycle (position bit 31). 1+1' mode: line 2 uses line 1's waveforms.
+        const bool line2UsesLine1 = patch.lineSelect == 2;
+        const int w1a = std::clamp (patch.line1.wave, 0, 7);
+        const int w1b = patch.line1.wave2Present ? std::clamp (patch.line1.wave2, 0, 7) : w1a;
+        const int w2a = line2UsesLine1 ? w1a : std::clamp (patch.line2.wave, 0, 7);
+        const int w2b = line2UsesLine1 ? w1b
+                        : (patch.line2.wave2Present ? std::clamp (patch.line2.wave2, 0, 7) : w2a);
         const int win1 = std::clamp (patch.line1.window, 0, 7);
-        const int win2 = patch.lineSelect == 2 ? win1 : std::clamp (patch.line2.window, 0, 7);
+        const int win2 = line2UsesLine1 ? win1 : std::clamp (patch.line2.window, 0, 7);
 
-        l1 = muteLine1 ? 0.0f : upd933Osc1.process (freq1, w1, w1, win1, dcwNorm1, vol1);
-        l2 = muteLine2 ? 0.0f : upd933Osc2.process (freq2, w2, w2, win2, dcwNorm2, vol2);
+        l1 = muteLine1 ? 0.0f : upd933Osc1.process (freq1, w1a, w1b, win1, dcwNorm1, vol1);
+        l2 = muteLine2 ? 0.0f : upd933Osc2.process (freq2, w2a, w2b, win2, dcwNorm2, vol2);
     }
     else
     {
@@ -372,15 +402,14 @@ void Voice::renderInto (float& outMono) noexcept
     if (noiseLevel > 0.0f)
         out += 0.3f * noiseLevel * noise.next() * smoothedGain;
 
-    // Fixed voice trim, sized for the worst case like the hardware's fixed
-    // gain staging. Two effects stack here: a dual-line voice sums to 2x a
-    // single line, and the engine's DC blocker raises the peak of asymmetric
-    // waveforms (pulse/resonant shapes at high DCW carry a large authentic
-    // DC offset — verified against the MAME uPD933 model — which the blocker
-    // removes, redistributing that energy into the peaks; Trumpet measures
-    // ~1.7x post-block vs pre-block). Single-line patches stay ~6 dB
-    // quieter, matching the hardware's line-select behaviour.
-    outMono += out * gain * 0.30f;
+    // Hardware-absolute gain staging: one uPD933 voice outputs
+    // cos_bipolar * 2^(13*index/511 - 1) in the chip's 16-bit domain, i.e.
+    // oscillator output * dcaGain * 2048. With float 1.0 = 32768 (full
+    // scale), that is oscillator * dcaGain / 16. Eight chip voices sum to
+    // exactly full scale, matching the hardware's gain staging. The engine's
+    // output stage applies additional makeup gain for the plugin (the real
+    // CZ-101 has an analog output stage after the chip).
+    outMono += out * gain * (1.0f / 16.0f);
 }
 
 } // namespace cz101

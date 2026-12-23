@@ -18,11 +18,10 @@ namespace mame_ref
         return (int) (4095.0 * (1.0 - std::cos (2.0 * M_PI * i / 2047.0)) / 2.0);
     }
 
-    // MAME phase warping from update() — verbatim from upd933_ref.cpp lines 298-345.
-    // Note: case 3 (DOUBLE SINE) in the extracted reference does `break` leaving
-    // phase=0, which would produce constant output. The original MAME source
-    // likely has phase=pos here. We use phase=pos (correct double-sine behavior)
-    // and note the discrepancy.
+    // MAME phase warping from update() — matches upd933_ref.cpp and verified
+    // byte-for-byte against MAME mame0285 src/devices/sound/upd933.cpp.
+    // Case 3 is "silent (undocumented)": `break` leaves phase = 0, so the
+    // chip outputs a constant (the centering offset), not a double sine.
     int warpPhase (int pos, int wave, int pivot, int dcw)
     {
         int phase = 0;
@@ -48,7 +47,8 @@ namespace mame_ref
                     phase = 0x7ff;
                 break;
             case 3:
-                phase = pos;  // Double sine: no warping (see note above)
+                // Silent (undocumented) — verified in MAME mame0285
+                // upd933.cpp: case 3 does `break`, phase stays 0.
                 break;
             case 4:
                 if (pos < pivot)

@@ -44,9 +44,9 @@ public:
     {
         if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
         {
-            // Voice is active if either line's DCA is still running.
-            if (! dca8.isIdle()) return true;
-            if (patch.dcaEnv8Line2.enabled && ! dca8Line2.isIdle()) return true;
+            // DCA governs voice lifetime on the hardware.
+            if (dca8.isActive()) return true;
+            if (patch.dcaEnv8Line2.enabled && dca8Line2.isActive()) return true;
             return false;
         }
         return dca.getStage() != EnvelopeGenerator::Stage::Idle;

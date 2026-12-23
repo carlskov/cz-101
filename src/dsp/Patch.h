@@ -21,10 +21,12 @@ struct Patch
 {
     struct Line
     {
-        int wave = 0;    // mathematical: 0-2 (saw/sqr/pls); uPD933: 0-7 (all CZ waves)
+        int wave = 0;    // mathematical: 0-2 (saw/sqr/pls); uPD933: 0-7 (chip case, identity with patch code)
         int level = 99;  // 0..99 wave level
         int dcw = 0;     // 0..99 phase distortion
         int window = 0;  // 0..7 window function (uPD933 mode only)
+        int wave2 = 0;   // second waveform for cycle alternation (uPD933 mode)
+        bool wave2Present = false; // true = alternate wave/wave2 each cycle (hardware bit)
     };
 
     Line line1 { 0, 99, 0, 0 };
@@ -70,11 +72,14 @@ struct Patch
         {
             int rate  = 0;   // 0-99 slope angle (99 = fastest)
             int level = 0;   // 0-99 target level
+            bool directionDown = false; // hardware direction bit (rate byte bit 7)
         };
 
         Step steps[8];
         int endStep = 7;      // 0-7: last active step
         int sustainStep = -1; // -1 = none, 0-7 = hold here until note-off
+        int keyFollowScale = 0; // raw patch KF scale byte (drives hardware KF offsets)
+        int kind = 0;         // 0=DCA, 1=DCW, 2=DCO (drives stored-value conversions)
         bool enabled = false; // true = use 8-stage, false = use ADSR fallback
     };
 
@@ -92,9 +97,11 @@ struct Patch
 
 namespace pitchmath
 {
+    /** Hardware tuning: the uPD933 pitch table is built around A4 = 442 Hz
+        (MAME upd933.cpp: "A4 is note 62, 442 Hz"; firmware note = MIDI - 7). */
     inline double noteToHz (int note) noexcept
     {
-        return 440.0 * std::pow (2.0, (double) (note - 69) / 12.0);
+        return 442.0 * std::pow (2.0, (double) (note - 69) / 12.0);
     }
 
     /** Detune knob to cents (about +/- 100 cents at the extremes). */
@@ -111,6 +118,29 @@ namespace pitchmath
     {
         const float perSemitone = -0.5f * (float) keyFollow / 9.0f;
         return std::clamp ((float) dcw + perSemitone * (float) (note - 60), 0.0f, 99.0f);
+    }
+
+    /** Hardware key-follow scaling curve (firmware key_follow_scaling_curve_03c1,
+        61 entries). Index = clamp(firmwareNote - 29, 0, 60) where
+        firmwareNote = midiNote - 7. */
+    inline int keyFollowCurve (int index) noexcept
+    {
+        static const unsigned char curve[61] = {
+            0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8,
+            9, 10, 11, 11, 12, 13, 14, 15, 17, 18, 19, 20, 22, 23, 25, 27,
+            29, 31, 33, 35, 37, 40, 42, 45, 48, 51, 54, 58, 61, 65, 69, 74,
+            78, 83, 89, 94, 100, 106, 113, 120, 127
+        };
+        return curve[std::clamp (index, 0, 60)];
+    }
+
+    /** Hardware key-follow offset for a note and a patch KF scale byte:
+        high_byte(curve[index] * scale) — firmware _calc_key_follow_717b.
+        Used for the DCA rate offset (+) and DCW level offset (-). */
+    inline int keyFollowOffset (int midiNote, int scale) noexcept
+    {
+        const int index = std::clamp (midiNote - 36, 0, 60); // (midiNote - 7) - 29
+        return (keyFollowCurve (index) * std::max (scale, 0)) >> 8;
     }
 }
 
