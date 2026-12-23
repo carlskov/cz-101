@@ -1,7 +1,8 @@
 # CZ-101 — repository state
 
-Written 29 nov 2026 after the UI layout fix. A snapshot of how the repo is
-organised, what state it was found in, and what was changed.
+> **For current state, see `docs/HANDOFF.md`** (updated 2026-12-23, commit `9c7edaf`).
+> This document is a historical snapshot from 29 nov 2026 after the UI layout fix.
+> Many details below are outdated (test count, parameter count, preset count).
 
 ## What this is
 
