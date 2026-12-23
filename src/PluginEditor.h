@@ -53,6 +53,7 @@ private:
 
     LegendButton initButton { "INIT" };
     LegendButton panicButton { "PANIC" };
+    LegendButton loadButton { "LOAD" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ101Editor)
 };

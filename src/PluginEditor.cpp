@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 #include "PresetManager.h"
+#include "SysexParser.h"
 
 
 
@@ -127,10 +128,34 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
 
     initButton.setTooltip ("First factory program");
     panicButton.setTooltip ("All notes off");
+    loadButton.setTooltip ("Load .syx patch file");
     initButton.onClick = [this] { proc.presets().loadProgram (0); };
     panicButton.onClick = [this] { proc.keyboard().allNotesOff (0); };
+    loadButton.onClick = [this]
+    {
+        juce::FileChooser chooser ("Load CZ-101 Patch",
+                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                   "*.syx;*.SYX");
+        if (chooser.browseForFileToOpen())
+        {
+            const auto file = chooser.getResult();
+            Patch patch;
+            if (SysexParser::loadFile (file.getFullPathName().toStdString(), patch))
+            {
+                Parameters::applyPatch (proc.parameters(), patch);
+                loadButton.setButtonText ("OK");
+                juce::Timer::callAfterDelay (1000, [this] { loadButton.setButtonText ("LOAD"); });
+            }
+            else
+            {
+                loadButton.setButtonText ("ERR");
+                juce::Timer::callAfterDelay (1500, [this] { loadButton.setButtonText ("LOAD"); });
+            }
+        }
+    };
     addAndMakeVisible (initButton);
     addAndMakeVisible (panicButton);
+    addAndMakeVisible (loadButton);
 
     setResizable (true, true);
     setResizeLimits (960, 600, 1700, 1000);
@@ -188,6 +213,7 @@ void CZ101Editor::resized()
                                     .withSizeKeepingCentre (programWidth, 36));
     initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
     panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
+    loadButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
 
     // Right side of header: scope only (waveform displays moved to panels)
     const int scopeW = juce::jmin (scopeWidth, juce::jmax (0, header.getWidth() - 8));
