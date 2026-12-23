@@ -169,7 +169,9 @@ int main (int argc, char** argv)
         cz101::SynthEngine engine;
         engine.prepare (sampleRate);
         cz101::Patch p;
-        p.dcaAttack = 0; p.dcaDecay = 10; p.dcaSustain = 0; p.dcaRelease = 20;
+        // Fast attack + decay to silence within the 1.5s render window.
+        // (dcaAttack=0 would be 4s after the rate-direction fix — too slow.)
+        p.dcaAttack = 99; p.dcaDecay = 80; p.dcaSustain = 0; p.dcaRelease = 99;
         engine.setPatch (p);
         engine.setMasterLevel (0.6f);
         engine.setChorusAmount (0.3f);
