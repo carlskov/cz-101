@@ -20,6 +20,7 @@ namespace cz101
     - Drag left/right to edit the step's RATE
     - Scroll wheel to fine-tune RATE
     - Right-click to toggle sustain point
+    - Shift+click to set end step
     Changes are written directly to the ValueTree and take effect immediately.
 */
 class DcaEnvelopeDisplay : public juce::Component,

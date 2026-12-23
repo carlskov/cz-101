@@ -46,6 +46,33 @@ void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (e.mods.isShiftDown())
+    {
+        // Shift+click: set end step to the clicked step.
+        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+        if (step >= 0)
+        {
+            auto env8 = proc.parameters().state.getChildWithName ("env8");
+            if (env8.isValid())
+            {
+                auto node = env8.getChildWithName ("dca");
+                if (node.isValid())
+                {
+                    node.setProperty ("endStep", step, nullptr);
+                    // If sustain was beyond the new end step, clear it.
+                    const int sustain = (int) node.getProperty ("sustainStep", -1);
+                    if (sustain > step)
+                        node.setProperty ("sustainStep", -1, nullptr);
+                    // Re-enable if disabled.
+                    if (! (bool) node.getProperty ("enabled", false))
+                        node.setProperty ("enabled", true, nullptr);
+                    repaint();
+                }
+            }
+        }
+        return;
+    }
+
     // Left-click: select step and begin drag.
     const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
     if (step >= 0)

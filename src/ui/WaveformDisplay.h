@@ -21,6 +21,10 @@ namespace cz101
     Updates in real-time as the user tweaks any DCW-related parameter:
     dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwEnd,
     dcwKeyFollow, waveform, window, or oscillator mode.
+
+    When 8-stage DCW is active, the left (envelope) pane is interactive:
+    click to select, drag to edit rate/level, scroll to fine-tune,
+    right-click to toggle sustain, shift+click to set end step.
 */
 class WaveformDisplay : public juce::Component,
                         private juce::Timer
