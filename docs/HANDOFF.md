@@ -1,13 +1,16 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-23 (commit `e2aecb0`)
-> Status: 52/52 tests + 14/14 render checks + MAME verification passing, clean working tree
+> Last updated: 2026-12-24 (commit `6ce9559`)
+> Status: 53/53 tests green, chip-exact vs MAME, clean working tree.
+> VST3/AU/Standalone build and install on every build.
 
 ## Project Goal
 
 Build a faithful Casio CZ-101 emulation as a macOS VST3/AU plugin using JUCE.
-The CZ-101 is a 1984 phase-distortion synthesizer with 8 voices, 2 lines per
-patch, and 8-stage Rate/Level envelopes (not ADSR).
+The CZ-101 is a 1984 phase-distortion synthesizer: 8 voices, 2 lines per
+patch, 8-stage Rate/Level envelopes (not ADSR), uPD933 sound chip.
+Hardware accuracy is the top priority; MAME (mame0285) is the reference
+emulator, the firmware disassembly and ROM dump are the ground truth.
 
 ## Repo Location
 
@@ -21,18 +24,17 @@ patch, and 8-stage Rate/Level envelopes (not ADSR).
 
 ```bash
 cd /Users/jesthuecarlskov/code/cz-101
-cmake --build build-make -j8                    # full build (VST3+AU+Standalone+tests)
-./build-make/tests/cz101_tests                  # 50/50 passing
-./build-make/cz101_screenshot out.png [--tree]  # headless UI render
-./build-make/cz101_render /tmp                  # offline audio render + sanity checks
+cmake --build build-make -j8                    # full build + INSTALLS VST3/AU
+./build-make/tests/cz101_tests                  # 53/53 passing
+./build-make/tests/upd933_mame_compare          # chip math vs MAME: 182784 checks, 0 errors
+./build-make/tests/mame_chip_compare            # chip audio vs MAME: all OK (exit 0)
+./build-make/cz101_screenshot out.png 1180 720  # headless UI render (default size 1180x720)
+./build-make/cz101_render /tmp                  # offline render + sanity checks (takes a DIRECTORY)
 ```
 
 Installs to `~/Library/Audio/Plug-Ins/VST3/CZ101.vst3` and
 `~/Library/Audio/Plug-Ins/Components/CZ101.component` automatically.
-
-**All render checks pass** (14/14). The pre-existing "envelope releases to
-silence" failure was fixed in commit `1de9654` (render tool used
-`dcaAttack=0` which is 4s after the rate-direction fix).
+Active build tree is `build-make` (Unix Makefiles); `build/` (Xcode) is stale.
 
 ## Current State
 
@@ -40,247 +42,164 @@ silence" failure was fixed in commit `1de9654` (render tool used
 
 | Area | Status |
 |------|--------|
-| uPD933 oscillator | Chip-accurate from MAME reference — 8 waveforms, 8 windows, piecewise-linear phase warping, 2048-entry cosine table. **Verified against MAME formulas: 182,783 checks, 0 errors** (tests/upd933_mame_compare) |
-| Mathematical oscillator | Alternative mode (phi^(1+4c^2), 3 waveforms) — non-default |
-| ROM factory presets | 16 real presets from firmware ROM dump (ajxs/casio_cz101_rom_disassembly), correct names from operation manual |
-| Sysex parser | Decodes 264-byte CZ-101 format, verified against ROM field offsets |
-| Sysex writer | Encodes Patch → 264-byte sysex, round-trip verified. SAVE button in header. |
-| 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO) |
-| ADSR fallback | Still available for non-ROM patches; auto-activates when user tweaks ADSR sliders |
-| Real-time param response | Held notes respond to parameter changes |
-| DCW/DCA visualizations | In respective panels, match DSP timing/curves |
-| UI | CZ-101 color scheme (red buttons, charcoal body, green LCD), proper knobs, double-click reset |
-| State persistence | 8-stage data survives save/restore via ValueTree child node |
+| uPD933 oscillator | Chip-exact from MAME reference — 8 waveforms, 8 windows, dual-wave cycle alternation. Default mode; mathematical approximation kept as `oscMode` option |
+| ROM factory presets | All 16 real presets from the firmware ROM dump, correct names from the operation manual, embedded via `FactorySysexData.h` |
+| MAME audio validation | All 16 presets rendered and correlated against MAME capture: 14/16 >= 0.977 (see below) |
+| Sysex parser/writer | 264-byte CZ-101 format both directions; LOAD/SAVE buttons in header; round-trip tested |
+| 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO, both lines), interactive editor in the displays (select, drag, scroll, right-click sustain, shift+click end step) |
+| ADSR fallback | Auto-activates when the user tweaks an ADSR knob (8-stage env for that target auto-disables); guard `isLoadingPreset` prevents this during loads |
+| Detune | Full hardware quad: polarity +/-, OCT 0-3, NOTE 0-11, FINE 0-60 (commit `355333e`) |
+| PANIC button | Hard cut — instant silence, no release tail (commit `6ce9559`); MIDI CC 120 = hard cut, CC 123 = soft release |
+| Real-time param response | Held notes respond to knob changes (patch re-read every block) |
+| State persistence | Full patch state via APVTS + `env8` ValueTree node; legacy-session migrations in `setStateInformation` |
+| UI | CZ-101 color scheme, 3 panels + keyboard, DCW/DCA visualizations in their sections |
 
-### Known Issues / Limitations
+### MAME validation scores (all-16, 40 kHz, C4, 1.5 s notes)
 
-1. **~~ADSR tweaks have no effect in 8-stage mode.~~ FIXED.** The processor
-   now listens for ADSR envelope param changes and auto-disables the
-   corresponding 8-stage envelope. Tweaking `dca_attack` disables `dcaEnv8`,
-   tweaking `dcw_attack` disables `dcwEnv8`, etc. The guard property
-   `isLoadingPreset` prevents auto-disable during preset loads and state
-   restores. See `CZ101Processor::parameterChanged`.
+Elec. Piano 1.0000, Funky Clavi. 0.9999, Brass Ens 2 0.9998, Brass Ens 1
+0.9994, String Ens 1 0.9986, Fantastic Sound 0.9983, Carillon 0.9975,
+Fantastic Piano 0.9964, Vibraphone 0.9943, Crispy Xylophone 0.9931,
+Elec. Organ 0.9903, Fantastic Sound 2 0.9882, Trumpet 0.9869,
+Synth. Strings 0.9774 — then two settled deviations:
 
-2. **~~Line 2 envelopes not used.~~ FIXED.** Line 2 now has independent
-   DCA/DCW/DCO 8-stage envelopes parsed from sysex (offset +57). The Voice
-   applies envelopes per-line before mixing, matching the hardware
-   architecture. ADSR fallback still shares line 1's values (no separate
-   ADSR sliders in UI).
+- **Synth. Bass 0.9146** — DECIDED: keep the correct envelope model. MAME
+  loses the DCW step-arrival interrupt when it collides with the DCA IRQ
+  (edge-sensitive INT1); probably a MAME artifact, not hardware behavior.
+  Do not emulate the IRQ-loss rule. Settle only with a real recording.
+- **Steel Drum 0.2620** — inherent: the preset's pitch-mod noise source
+  uses MAME's global PRNG (a placeholder, not a hardware model). Our white
+  noise has the same distribution, different sequence. Unmatchable without
+  fitting to the emulator.
 
-3. **~~No 8-stage envelope visual display.~~ FIXED.** The DCA and DCW
-   displays now show the actual 8-stage step data (rates, levels, sustain
-   point, end step) when `use8StageEnvelopes && env8.enabled`. See
-   `src/ui/Envelope8Renderer.h`. Displays switch automatically between
-   8-stage and ADSR rendering.
+Correct preset names (manual order = ROM order): Brass Ens 1, Trumpet,
+Fantastic Piano, String Ens 1, Elec. Piano, Elec. Organ, Fantastic Sound,
+Synth. Bass, Brass Ens 2, Vibraphone, Crispy Xylophone, Synth. Strings,
+Funky Clavi., Carillon, Fantastic Sound 2, Steel Drum.
 
-4. **~~No 8-stage editing UI.~~ FIXED.** The DCA and DCW envelope displays
-   are now interactive. Click to select a step, drag up/down to edit LEVEL,
-   drag left/right to edit RATE, scroll to fine-tune RATE, right-click to
-   toggle sustain. Changes write directly to ValueTree and take effect
-   immediately. See `Envelope8Renderer::hitTest()` and the mouse handlers
-   in `DcaEnvelopeDisplay`/`WaveformDisplay`.
+## Architecture Map
 
-5. **~~No window selection UI.~~ FIXED.** Line 1 and Line 2 Window
-   selectors (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3) added to
-   the TONE panel. Note: window functions are not exposed in CZ-101
-   sysex data — they default to 0 (---) for ROM presets.
+```
+src/dsp/            engine, plain C++ (no JUCE), unit tested
+                    Patch.h (parameter model + pitchmath helpers),
+                    Upd933Oscillator, PhaseDistortionOscillator,
+                    EnvelopeGenerator (ADSR), EnvelopeGenerator8 (8-stage),
+                    Voice, SynthEngine, Chorus, Lfo, WhiteNoise
+src/                JUCE glue: Parameters (APVTS; paramInfo table is indexed
+                    by pid enum — enum and table MUST stay in sync),
+                    PresetManager (16 ROM + hand-made programs),
+                    PluginProcessor, PluginEditor, SysexParser, SysexWriter
+src/ui/             LookAndFeel, Controls (SectionPanel, ParameterStrip),
+                    ScopeComponent, WaveformDisplay, DcaEnvelopeDisplay,
+                    Envelope8Renderer
+tests/              cz101_tests (DSP + plugin layer + headless editor tests),
+                    upd933_mame_compare, mame_chip_compare
+tools/              render.cpp, screenshot.cpp
+docs/               PLAN_CONTROL_FIDELITY.md (control audit + spec table),
+                    REPO_STATE.md (historical snapshot, partly outdated),
+                    reference/ (manuals, sysex specs, ROM)
+```
 
-6. **~~Missing hardware controls~~ ALL DONE.** Octave range (-1/0/+1),
-   line select (1/2/1+1'/1+2'), bend range (0-12 semitones), and
-   portamento (time 0-99 + on/off) all implemented. Commits `d79fe7a`
-   (octave+line) and `83a090f` (bend+portamento).
+Key mechanisms:
+- `processBlock` calls `Parameters::readPatch` + `engine.setPatch` EVERY
+  block — knob changes reach held notes with no listener wiring. The
+  parameter-listener lists in the processor exist ONLY for the 8-stage
+  auto-disable logic in `parameterChanged`.
+- Message-thread → audio-thread signals (PANIC) go through an
+  `std::atomic<bool>` consumed at the top of `processBlock`. Never touch
+  `engine` from the message thread.
+- `patchesEqual` (tests) + `factory_presets_survive_the_plugin_parameter_
+  round_trip` guard every sound-affecting Patch field through the
+  parse → applyPatch → readPatch path. Any new Patch field MUST be added
+  to both, or presets silently lose it in the plugin path (this exact bug
+  happened with wave2 alternation, commit `ba782a8`).
 
-7. **Pitch env semantics differ.** Plugin uses one-shot ±24 semitone sweep;
-   hardware DCO envelope uses LEVEL where 66 = +1 octave. (The 8-stage DCO
-   path now handles this correctly for ROM presets.)
+## Key Hardware Facts (verified — do not re-derive)
 
-8. **~~No .syx file loading from disk.~~ FIXED.** LOAD button in header
-   opens a file browser for .syx files. Uses `SysexParser::loadFile()` +
-   `Parameters::applyPatch()`. Button shows "OK"/"ERR" feedback.
+- Chip tuning: A4 = note 62 = 442 Hz; chip note = MIDI − 7; pitch word 7.9
+  fixed (NOTE_SHIFT = 9); phase counters zeroed at note-on.
+- Volume: no per-line level exists. Gain = 2^(13i/511 − 12) from the DCA
+  envelope current value only (chip-exact, tested over 512 steps).
+- Detune (patch bytes 1-3): byte1 bit0 = polarity; byte3 = oct*12+note
+  (&0x7F); byte2 = serialise(fine)<<2 with serialise(L) = L+(L>15)+(L>30)+
+  (L>45), inverse convert(S) = S−(S>15)−(S>31)−(S>47). Serialized values
+  16/32/48 never occur. Audio = sign*(byte3 + byte2/256) semitones.
+- DCO envelope LEVEL (UI 0-99) → pitch offset: below 64 fine units
+  (level/16 semitones, 6.25 cents each); from 64 coarse units
+  ((level−60)*2 semitones, so 66 = +1 octave, 72 = +2). Stored byte:
+  u<64 ? u : u+4, bit 6 = coarse flag. RATE 0-99 is a slope angle:
+  0 = slow/flat, 99 = fast/vertical (same for all envelopes).
+- Patch layout (128 bytes) and envelope byte offsets: see
+  `docs/PLAN_CONTROL_FIDELITY.md` and the parser; level byte bit7 =
+  sustain marker, rate byte bit7 = direction.
+- Waveform word: wave1 = bits 7-5, wave2 code = bits 4-2, wave2Present =
+  bit 1, window = bit 0 + byte15 bits 7-6; modulation bits byte15 5-2
+  (ring 0x20, PM 0x10, noise-src 0x08, mute 0x04).
 
-9. **~~No preset saving.~~ FIXED.** SAVE button in header exports the
-   current patch as a .syx file via `SysexWriter::saveFile()`. Round-trip
-   verified by test. Limitation: vibrato uses simplified single-byte
-   encoding (hardware uses 3-byte tables) — loads back correctly in
-   the plugin but may not be hardware-compatible.
+## Known Limitations / Deviations (documented, decided)
+
+1. **Pitch env knobs** — being reworked (see Next Steps): `pitchEnv` was a
+   fixed ±24 st one-shot sweep speed; hardware is DCO env LEVEL/RATE.
+2. **Wave2 alternation has no UI knob** — persisted and parsed correctly,
+   but not editable (being fixed, see Next Steps).
+3. **Window functions** exist in chip data but not in CZ-101 sysex; the
+   UI exposes them anyway (extension).
+4. **modLevel/noiseLevel** are continuous 0-99; hardware is on/off bits
+   per line (extension). **dcaVelocity** — CZ-101 has no velocity (extension).
+   **chorus/outputLevel** — no chorus on hardware; volume is a physical
+   knob (extensions).
+5. **Resonance toggle** — hardware carries resonance in waveforms 6-8
+   (extension). Hardware UI combination rules (FIRST 6-8 restrict SECOND)
+   are not enforced.
+6. **Missing hardware performance functions**: Tone Mix, Solo, Key
+   Transpose, Compare/Recall paradigm (host DAW covers most).
+7. Hand-made (non-ROM) presets in PresetManager are approximations, not
+   hardware data.
 
 ## Recent Commits (newest first)
 
-| Commit | Change |
-|--------|--------|
-| `83a090f` | **Bend range + portamento** — MIDI pitch bend handling (0-12 semitones), portamento glide (time 0-99 + on/off). Voice glide interpolation, SynthEngine noteOn glide logic. MOD panel 14 strips. |
-| `d79fe7a` | **Octave range + line select** — OCTAVE RANGE (-1/0/+1) and LINE SELECT (1/2/1+1'/1+2') patch parameters. Parsed from/written to sysex PFLAG. Voice frequency transpose + line muting. |
-| `0f09831` | **MAME chip-level diagnostic** — programs actual MAME uPD933 model, 21/21 waveform comparisons at correlation=1.0000. Plus CZ-101 firmware ROMs added to `cz101/` |
-| `a0115dd` | **Preset saving (.syx export)** — SysexWriter class converts Patch → 264-byte sysex. SAVE button in header. Round-trip verified by test. Vibrato uses simplified encoding (hardware uses 3-byte tables). |
-| `fd023de` | **.syx file loading from disk** — LOAD button in header opens file browser. Uses SysexParser::loadFile() + Parameters::applyPatch(). OK/ERR visual feedback. |
-| `7afab06` | **Interactive 8-stage envelope editor** — Click to select step, drag up/down for LEVEL, drag left/right for RATE, scroll to fine-tune, right-click to toggle sustain. Envelope8Renderer::hitTest() + selectedStep highlight. DcaEnvelopeDisplay and WaveformDisplay (DCW pane) both editable. Writes to ValueTree, auto-re-enables env8. |
-| `31ae5df` | **Window function selection UI** — line1Window/line2Window params (0-7: ---, RAMP, TRI, 2ND, 1ST, ITRI, ITR2, ITR3). Added to TONE panel (15 strips, 8-column layout). Not in sysex data — defaults to 0 for ROM presets. |
-| `f149de0` | **Line 2 independent envelopes** — dcaEnv8Line2/dcwEnv8Line2/dcoEnv8Line2 added to Patch. Voice now applies DCA/DCW/DCO per-line before mixing (hardware architecture). Sysex parser fills line 2 data from offset +57. ValueTree persistence as dca2/dcw2/dco2 nodes. |
-| `79c16d0` | **8-stage envelope visual display** — Envelope8Renderer.h shared helper. DCA/DCW displays show actual step data (rates, levels, sustain/end markers, step numbers) when 8-stage mode is active. Auto-switches to ADSR rendering when env8 is disabled. |
-| `8f9dcda` | **ADSR-tweak auto-disables 8-stage envelope** — APVTS listener in CZ101Processor auto-disables the corresponding env8 when user tweaks ADSR params. Guard property `isLoadingPreset` prevents false triggers during preset loads and state restores. |
-| `9c7edaf` | **8-stage Rate/Level envelope support** — EnvelopeGenerator8, Patch.Envelope8Data, Voice dual-path, sysex parser fills 8-stage data, ValueTree persistence |
-| `218c56d` | **Real ROM factory presets** — replaced third-party internal RAM dumps with actual ROM data from ajxs/casio_cz101_rom_disassembly |
-| `c247d6f` | DCW envelope direction fix, key follow unification, viz matching DSP |
-| `593d0a4` | Moved DCW display into Panel 1, DCA display into Panel 2 |
-| `d3612a7` | CZ-101 color scheme (red buttons, charcoal body, green LCD) |
-| `afe07dc` | uPD933 set as default oscillator mode |
+- `6ce9559` PANIC is a hard cut (Voice::kill + SynthEngine::panic + atomic flag)
+- `355333e` Detune split into hardware OCT/NOTE/FINE/polarity + session migration
+- `ba782a8` CRITICAL: factory presets lost dual-wave alternation in plugin path
+- `b71637b` Removed non-hardware Line Level knobs
+- `6714f7c` Phase reset, modulation routing, 1+1' envelope sharing
+- `bbc5968` Chip-exact ring mod / pitch mod / noise PM
+- `b8dae7d` Hardware-faithful vibrato LFO decoded from firmware
 
-## Key Files
+## Next Steps (priority order)
 
-### DSP (`src/dsp/`)
-
-| File | Purpose |
-|------|---------|
-| `EnvelopeGenerator8.h` | **NEW** — 8-stage Rate/Level envelope generator. Header-only. Plays 8 steps with rate/level, sustain point, end step. Linear interpolation, instant zero-change transitions. |
-| `EnvelopeGenerator.{h,cpp}` | ADSR envelope (fallback path). Exponential rate curve (99=fastest). Has `releaseTarget` for DCW release direction. |
-| `Patch.h` | Patch struct. Includes `Envelope8Data` (8 steps, endStep, sustainStep, enabled) for DCA/DCW/DCO **line 1 AND line 2** (`dcaEnv8Line2`/`dcwEnv8Line2`/`dcoEnv8Line2`), plus `use8StageEnvelopes` flag. |
-| `Voice.{h,cpp}` | Dual envelope paths: 8-stage + ADSR fallback. **Per-line envelopes**: line 1 uses `dca8`/`dcw8`/`dco8`, line 2 uses `dca8Line2`/`dcw8Line2`/`dco8Line2`. DCA applied per-line before mixing (hardware architecture). `isActive()`/`isReleasing()` check both lines. |
-| `Upd933Oscillator.{h,cpp}` | Chip-accurate uPD933 model from MAME reference. Static math methods (warpPhase, computeWindow, volumeCurve, cosineTable) are public for testing. Verified against MAME formulas. |
-| `PhaseDistortionOscillator.{h,cpp}` | Mathematical approximation (non-default). |
-| `SynthEngine.{h,cpp}` | 8-voice polyphony, voice stealing, chorus, DC blocker. |
-
-### JUCE Glue (`src/`)
-
-| File | Purpose |
-|------|---------|
-| `Parameters.{h,cpp}` | 36 APVTS parameters. `readPatch`/`applyPatch` handle 8-stage data via `readEnvelope8`/`writeEnvelope8` (ValueTree child node "env8"). |
-| `SysexParser.{h,cpp}` | Decodes 264-byte sysex. `parseToPatch` fills both 8-stage data AND ADSR approximation. `factoryPresetName` has correct ROM names. |
-| `SysexWriter.{h,cpp}` | **NEW** — Encodes Patch → 264-byte sysex. Reverse of parser's decode functions. `patchToSysex()` + `saveFile()`. Round-trip verified. |
-| `PresetManager.cpp` | 35 programs: 16 HW FACTORY (ROM sysex) + 19 original. |
-| `FactorySysexData.h` | Auto-generated from `preset_patch_rom.bin`. 16 ROM presets as embedded byte arrays. |
-| `PluginProcessor.cpp` | Standard JUCE processor. State save/restore via APVTS `copyState`/`replaceState` (includes env8 child node). |
-| `PluginEditor.cpp` | UI layout. 3 panels + header + keyboard. |
-
-### UI (`src/ui/`)
-
-| File | Purpose |
-|------|---------|
-| `Envelope8Renderer.h` | **NEW** — Shared 8-stage envelope renderer. `compute()` calculates polyline points/step boundaries/sustain/end markers. `draw()` renders with markers. `label()` generates compact text (e.g. "8ST E4 S2"). |
-| `WaveformDisplay.{h,cpp}` | DCW envelope contour + waveform, in Panel 1. Shows 8-stage steps when active, ADSR otherwise. Renders waveform at sustain-level DCW. |
-| `DcaEnvelopeDisplay.{h,cpp}` | DCA envelope contour, in Panel 2. Shows 8-stage steps when active, ADSR otherwise. |
-| `Controls.{h,cpp}` | `ParameterStrip` (drag-to-set value bars), `SectionPanel`, `KnobStrip`. |
-| `LookAndFeel.{h,cpp}` | CZ-101 colors: red buttons (#b02424), charcoal body (#1e1e20), green LCD. |
-
-### Tools (`tools/`)
-
-| File | Purpose |
-|------|---------|
-| `embed_factory_syx.py` | Reads `preset_patch_rom.bin`, converts 128-byte raw patches to 264-byte sysex, generates `FactorySysexData.h`. |
-| `screenshot.cpp` | Headless UI render to PNG. |
-| `render.cpp` | Offline audio render + sanity checks. Takes output **directory** as arg. |
-| `decode_syx.py` | Python sysex decoder for validation. |
-| `tests/upd933_mame_compare.cpp` | **NEW** — Standalone MAME reference comparison. Verifies cosine table, phase warping, window functions, volume curve against formulas from upd933_ref.cpp. 182,783 checks. |
-
-### Reference (`docs/reference/`)
-
-| Path | Purpose |
-|------|---------|
-| `sysex/rom-factory/preset_patch_rom.bin` | **Actual ROM factory presets** (2048 bytes = 16×128). From ajxs/casio_cz101_rom_disassembly. |
-| `sysex/rom-factory/ROM01-16_*.syx` | Converted sysex files (264 bytes each). |
-| `sysex/cz101-factory/` | Old third-party internal RAM dumps. **NOT ROM presets.** Kept for reference only. |
-| `sysex-format/sysex.md` | Complete MIDI/sysex specification. |
-| `manuals/` | CZ-101 operation manual + service notes (PDFs). |
-| `upd933_ref.cpp` | MAME behavioral model of the sound chip. |
-| `README.md` | Documents memory bank structure (ROM/RAM/cartridge) and sources. |
-
-## Technical Details
-
-### CZ-101 Memory Banks
-
-| Program # | Bank | Type |
-|-----------|------|------|
-| 00-0F | Preset sounds 1-16 | ROM (read-only) — **the actual factory presets** |
-| 20-2F | Internal sounds 1-16 | RAM (user-writable) |
-| 40-4F | Cartridge sounds 1-16 | Optional cartridge |
-
-The plugin loads the ROM preset bank from `preset_patch_rom.bin`.
-
-### 8-Stage Envelope Format
-
-Each envelope (DCA/DCW/DCO per line) has:
-- 8 steps, each with RATE (0-99, slope angle: 0=slow, 99=fast) and LEVEL (0-99)
-- END step (0-7): last active step
-- SUSTAIN point (0-7 or none): hold here until note-off
-
-Sysex byte offsets (after nibble decoding):
-- DCA1: end@20, steps@21-36 (rate,level pairs)
-- DCW1: end@37, steps@38-53
-- DCO1: end@54, steps@55-70
-- Line 2: same +57
-
-Rate decoding: DCA=`ceil(b*99/119)`, DCW=`ceil(max(0,b-8)*99/119)`, DCO=`ceil(b*99/127)`.
-Level decoding: DCA=`b==0?0:max(0,b-28)`, DCW=`ceil(b*99/127)`, DCO=`b<=63?b:b-4`.
-
-### EnvelopeGenerator8 Design
-
-- Rate→time: same exponential curve as ADSR (`secondsForRate`)
-- Step duration = |levelDiff| × secondsForRate(rate) × keyScale
-- Linear interpolation between step start and target levels
-- Zero level change → instant transition (loops through in one process() call)
-- Sustain: holds at sustain step until `release()` called
-- Release: continues from current position through remaining steps to end step
-- Done: envelope stops at end step
-
-### DCO Pitch Mapping
-
-Hardware: LEVEL 66 = +1 octave, 66+6n = +n octaves.
-Plugin: `semitones = (level - 60) * 2` (so 60=0, 66=+12, 72=+24, 54=-12).
-
-### State Persistence
-
-8-stage data is stored as a ValueTree child node named "env8" under the APVTS
-state. Structure:
-```
-env8
-├── use8Stage (bool)
-├── dca (enabled, endStep, sustainStep, rate0-7, level0-7)
-├── dcw (same structure)
-└── dco (same structure)
-```
-
-This survives `applyPatch`/`readPatch` round-trips and plugin save/restore
-without adding APVTS parameters.
-
-## Next Steps (Priority Order)
-
-1. **~~Missing hardware controls~~ ALL DONE.** Octave range, line select,
-   bend range, portamento all implemented.
-
-2. **~~AB verification~~ STRONG.** Math formulas (182,783 checks),
-   chip-level audio (21/21 correlation=1.0000), MAME ROMs booting.
-
-3. **~~End step editing UI~~ DONE.** Shift+click on any step in the
-   envelope displays sets the end step. Full 8-stage editing now
-   supports: select, drag rate/level, scroll fine-tune, right-click
-   sustain, shift+click end step.
-
-4. **~~cz101_render failure~~ FIXED.** All 14 render checks pass.
-
-5. **Full MAME audio comparison** (optional). ROMs are set up and MAME
-   boots the CZ-101. Triggering notes for audio capture requires either
-   manual interaction or MIDI routing setup. Core verification is already
-   strong without this.
-
-## Test Coverage
-
-52 tests passing:
-- DSP: oscillator, uPD933, envelopes (ADSR + 8-stage), LFO, engine, sysex parser
-- Plugin: parameter layout, spec table, round-trips, state save/restore,
-  editor, strips, program selector, factory programs
-- New 8-stage tests: `envelope8_plays_through_steps_to_end`,
-  `envelope8_sustain_holds_until_release`, `envelope8_rate_controls_speed`,
-  `envelope8_zero_level_change_is_instant`,
-  `rom_presets_have_8stage_envelopes_enabled`,
-  `adsr_tweak_auto_disables_corresponding_8stage_envelope`,
-  `sysex_writer_round_trip`
+1. **Pitch env semantics**: remap `pitchEnv` to hardware DCO LEVEL units
+   (66 = +1 octave) and add a RATE knob; migrate old sessions
+   (old speed value → rate, fixed 24 st depth → level 72).
+2. **Wave2/alternation knob**: one choice strip per line ("---" + 8 waves)
+   driving the persisted wave2/wave2Present fields; migrate legacy
+   state properties.
+3. User validation in Bitwig: detune controls on factory presets, PANIC
+   hard cut, live parameter response.
+4. Optional: DCO note-cap table (ROM 0x044f); hardware performance
+   functions (Tone Mix, Solo, Key Transpose).
+5. Sync `docs/REPO_STATE.md` (historical, partly outdated) or mark it
+   clearly as archive.
 
 ## Gotchas
 
+- `paramInfo` table in Parameters.cpp is indexed directly by pid enum
+  value — enum order and table rows MUST match exactly (the controlSpec
+  test enforces count, not order).
+- APVTS parameter IDs are string-based, so enum renumbering does not
+  break state recall; orphaned old properties are harmless unless read
+  (migrate and remove them in `setStateInformation`).
+- `layoutStrips` clamps strip height to [48, 68] and centers strips in
+  their cells — too many rows for the panel height causes OVERLAP, not
+  shrinking. Verify layout changes with `cz101_screenshot`.
 - `AudioParameterChoice::choices` is a public member (JUCE 9) — no getter.
-- `juce::ValueTree` has no `replaceChild` — use `removeChild` + `addChild`.
-- `Button::getButtonText()` not `getText()`; `triggerClick()` is async.
-- `processBlock` injects keyboard-state events into the caller's MidiBuffer —
-  clear it every block in audio tests.
-- The `cz101_render` tool takes an output **directory**, not a file path.
-- The small LCD font makes 6 and 8 hard to distinguish at 8px — verify
-  numeric values with printf debugging, not screenshots.
+- `Button::getButtonText()` not `getText()`; `triggerClick()` is async —
+  pump with `MessageManager::runDispatchLoopUntil` in headless tests.
+- `processBlock` injects keyboard-state events into the caller's
+  MidiBuffer — clear it every block in audio tests.
+- Test framework (tests/Test.h) has only TEST_CASE/CHECK/CHECK_NEAR
+  (no REQUIRE/INFO).
+- The CZ-101 operation manual PDF in docs/reference/manuals/ is
+  image-scanned (no text layer) — use web search for manual content.
+- /tmp validation sources (firmware disassembly, MAME src, render tool,
+  cmp_all16.py) are NOT reboot-safe; rebuild from this repo + MAME if
+  lost. MAME binary: `~/Downloads/mame0285-arm64`.
