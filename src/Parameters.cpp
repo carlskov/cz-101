@@ -42,6 +42,7 @@ constexpr ParamInfo paramInfo[] =
     { pid::vibratoWave,   "Vibrato Wave",   0,   3,  0 },
     { pid::pitchEnv,      "Pitch Env",      0,  99,  0 },
     { pid::pitchEnvDir,   "Pitch Env Dir",  0,   1,  0 },
+    { pid::pitchEnvRate,  "Pitch Rate",     0,  99,  0 },
     { pid::modLevel,      "Mod",            0,  99,  0 },
     { pid::noiseLevel,    "Noise",          0,  99,  0 },
     { pid::detunePol,     "Detune +/-",     0,   1,  0 },
@@ -142,6 +143,7 @@ juce::String Parameters::paramId (int id)
         case pid::vibratoWave:   return "vibrato_wave";
         case pid::pitchEnv:      return "pitch_env";
         case pid::pitchEnvDir:   return "pitch_env_dir";
+        case pid::pitchEnvRate:  return "pitch_env_rate";
         case pid::modLevel:      return "mod_level";
         case pid::noiseLevel:    return "noise_level";
         case pid::detunePol:     return "detune_pol";
@@ -204,8 +206,14 @@ juce::String Parameters::valueText (int id, int value)
         case pid::modLevel:
         case pid::noiseLevel:
         case pid::vibrato:
-        case pid::pitchEnv:
             return value == 0 ? "OFF" : juce::String (value);
+        case pid::pitchEnv:
+        {
+            // Show the hardware depth in semitones (66 = +1 octave).
+            if (value == 0) return "OFF";
+            const double st = pitchmath::dcoLevelToSemitones (value);
+            return juce::String (st, st == (double) (int) st ? 0 : 1) + " st";
+        }
         default:
             return juce::String (value);
     }
@@ -253,6 +261,7 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.vibratoWave   = getInt (state, pid::vibratoWave);
     p.pitchEnv      = getInt (state, pid::pitchEnv);
     p.pitchEnvDir   = getInt (state, pid::pitchEnvDir);
+    p.pitchEnvRate  = getInt (state, pid::pitchEnvRate);
     p.modLevel      = getInt (state, pid::modLevel);
     p.noiseLevel    = getInt (state, pid::noiseLevel);
     // Detune: the hardware UI fields (polarity, OCT 0-3, NOTE 0-11, FINE
@@ -409,6 +418,7 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::vibratoWave, p.vibratoWave);
     set (pid::pitchEnv, p.pitchEnv);
     set (pid::pitchEnvDir, p.pitchEnvDir);
+    set (pid::pitchEnvRate, p.pitchEnvRate);
     set (pid::modLevel, p.modLevel);
     set (pid::noiseLevel, p.noiseLevel);
     // Derive the hardware detune UI fields from the patch's signed

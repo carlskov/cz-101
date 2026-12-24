@@ -108,9 +108,9 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
         panelEnvelope.addAndMakeVisible (*envelopeStrips[i]);
     }
 
-    const std::array<int, 17> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
-                                       pid::vibratoWave, pid::pitchEnv, pid::pitchEnvDir,
-                                       pid::modLevel, pid::noiseLevel,
+    const std::array<int, 18> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
+                                       pid::vibratoWave, pid::pitchEnv, pid::pitchEnvRate,
+                                       pid::pitchEnvDir, pid::modLevel, pid::noiseLevel,
                                        pid::detunePol, pid::detuneOct, pid::detuneNote, pid::detuneFine,
                                        pid::octaveRange, pid::lineSelect,
                                        pid::bendRange, pid::portamentoTime, pid::portamentoOn };
@@ -292,10 +292,10 @@ void CZ101Editor::resized()
         dcaDisplay->setBounds (displayArea);
     }
 
-    // 17 strips in 6 columns = 3 rows (6+6+5), which also groups them
-    // semantically: vibrato / mod+detune / tune. 4 columns would need 5
-    // rows and overflow the panel at the default window size.
-    layoutStrips (panelMod, modStrips, 6);
+    // 18 strips in 7 columns = 3 rows (7+7+4), which also groups them
+    // semantically: vibrato+pitch-env / mod+detune+octave / line+bend+porta.
+    // 6 columns would split the detune quad across rows.
+    layoutStrips (panelMod, modStrips, 7);
 
     // Keyboard: stretch the keys so the visible range fills its row exactly.
     const int whiteKeys = countWhiteKeys (keyboard.getLowestVisibleKey(),

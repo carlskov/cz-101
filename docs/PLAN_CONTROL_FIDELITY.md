@@ -49,8 +49,9 @@ windows.
 | Vibrato | 0-99 depth (`vibrato`) | DEPTH 0-99 | **RESOLVED** (rate split out into `vibratoRate`) |
 | Vibrato Delay | 0-99 (`vibratoDelay`) | DELAY 0-99 | **MATCH** |
 | Vibrato Wave | 4 (TRI/SQR/SAWU/SAWD) | WAVE = 1~4 | **RESOLVED** (was 2) |
-| Pitch Env | 0-99 = sweep time, fixed +/-24 semitones (`pitchEnv`) | DCO env LEVEL 0-99, 66 = +1 oct, 66+6n = +n oct | **Semantics differ — flagged** |
-| Pitch Env Dir | DOWN/UP | (implicit in env level sign) | Approximation |
+| Pitch Env | 0-99 = hardware DCO env LEVEL; <64 fine = level/16 st, >=64 coarse = (level-60)*2 st (`pitchEnv`) | DCO env LEVEL 0-99, 66 = +1 oct, 66+6n = +n oct | **RESOLVED** (2026-12-24: remapped to hardware LEVEL units; value text shows semitones) |
+| Pitch Env Dir | DOWN/UP (`pitchEnvDir`) | (implicit in env step sequence) | Extension (explicit sign) |
+| Pitch Rate | 0-99 = sweep speed, 0=slow 99=fast (`pitchEnvRate`) | DCO env RATE 0-99 slope angle | **MATCH** (added 2026-12-24; took over the old speed role) |
 | Mod | 0-99 (`modLevel`) | RING on/off per line | Extension (continuous depth) |
 | Noise | 0-99 (`noiseLevel`) | NOISE on/off per line | Extension (continuous depth) |
 | Detune | 0-99, 50 center, +/- ~100 cents (`detune`) | +/- OCT 0-3 + NOTE 0-11 + FINE 0-60 (~1.67 cents each) | Simplified fine-only detune — intentional |
@@ -62,9 +63,14 @@ Not modeled (out of scope for the single-patch plugin): OCTAVE per tone
 
 ### Still flagged for a decision (any future fidelity fix)
 
-1. **Pitch env semantics**: hardware depth = level (66/octave); plugin is a
-   one-shot sweep with fixed +/-24 semitone depth and speed control. Either
-   remap (value 66 = 1 octave like hardware) or document the deviation.
+1. **~~Pitch env semantics~~ RESOLVED 2026-12-24.** `pitchEnv` now uses
+   hardware DCO env LEVEL units (66 = +1 octave, fine/coarse split per the
+   firmware storedLevel conversion) and a new `pitchEnvRate` knob carries
+   the hardware RATE (0=slow, 99=fast). The one-shot sweep shape and the
+   explicit direction switch remain simplifications of the full 8-stage
+   DCO envelope (which the env8 editor exposes authentically). Old
+   sessions migrate in `setStateInformation` (speed -> rate, fixed 24 st
+   -> level 72).
 
 ### Match already (spec table can assert as-is)
 
@@ -104,8 +110,9 @@ fastest, matching the manual's "99 = near vertical slope".
 
 Still open (documented deviation, decide later):
 
-4. Pitch env: one-shot sweep, fixed +/-24 semitone depth, speed value (vs
-   hardware DCO env LEVEL with 66 = +1 octave).
+4. ~~Pitch env~~ RESOLVED 2026-12-24 (see above): level/rate now hardware
+   semantics; only the one-shot shape and explicit dir switch remain
+   simplified.
 
 ## Addendum: Line Level Investigation (2026-12-23)
 
@@ -140,8 +147,9 @@ strings in `controlSpec[]` updated to document this.
    exactly once), `Parameters::min/max/default` == spec, the live APVTS
    range (start/end/interval 1 for ints, choice count for choices), and
    `getDefaultValue()` == spec default. Suite is 27/27 green.
-   The one remaining "flagged" row (pitch env) is asserted at its CURRENT
-   plugin range; when a deviation gets fixed (or a decision lands), update the
+   The pitch env row was the last "flagged" entry; it was remapped to
+   hardware LEVEL/RATE semantics on 2026-12-24 (see above). When a
+   deviation gets fixed (or a decision lands), update the
    row and the audit doc together.
 
 3. ~~**Verify response curves, not just endpoints.**~~ **DONE** — four new

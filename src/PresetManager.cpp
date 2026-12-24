@@ -116,7 +116,7 @@ std::vector<FactoryProgram> buildPrograms()
     // ---- Effects --------------------------------------------------------
     list.push_back ({ "Alarm", "FX",
         [] { auto p = makePatch (W (0), 1, 99, 79, 90, 89, 99, 99, 84, 70, 94);
-             p.modLevel = 60; p.pitchEnv = 74; p.pitchEnvDir = 1; return p; }() });
+             p.modLevel = 60; p.pitchEnv = 72; p.pitchEnvRate = 74; p.pitchEnvDir = 1; return p; }() });
     list.push_back ({ "Wind", "FX",
         [] { auto p = makePatch (W (0), 1, 39, 29, 90, 39, 40, 59, 49, 40, 59, false, 0, 70);
              p.noiseLevel = 70; return p; }() });

@@ -545,6 +545,13 @@ TEST_CASE (pitchmath_helpers)
     // Hardware tuning: the uPD933 pitch table is built around A4 = 442 Hz.
     CHECK_NEAR (cz101::pitchmath::noteToHz (69), 442.0, 0.01);
     CHECK_NEAR (cz101::pitchmath::noteToHz (81), 884.0, 0.01);
+    // Hardware DCO env LEVEL -> semitones (66 = +1 octave, fine/coarse split)
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (0), 0.0, 1.0e-9);
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (63), 63.0 / 16.0, 1.0e-9);
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (64), 8.0, 1.0e-9);
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (66), 12.0, 1.0e-9);
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (72), 24.0, 1.0e-9);
+    CHECK_NEAR (cz101::pitchmath::dcoLevelToSemitones (99), 78.0, 1.0e-9);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 0, 60), 50.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 9, 72), 44.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 90), 83.0, 1.0e-6);

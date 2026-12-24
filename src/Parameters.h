@@ -24,7 +24,7 @@ enum
     dcaAttack, dcaDecay, dcaSustain, dcaRelease,
     dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwKeyFollow, dcwEnd,
     dcaKeyFollow, dcaVelocity,
-    vibrato, vibratoRate, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir,
+    vibrato, vibratoRate, vibratoDelay, vibratoWave, pitchEnv, pitchEnvDir, pitchEnvRate,
     modLevel, noiseLevel,
     detunePol, detuneOct, detuneNote, detuneFine,   // hw DETUNE: +/- / OCT 0-3 / NOTE 0-11 / FINE 0-60
     octaveRange,          // -1/0/+1: octave transpose

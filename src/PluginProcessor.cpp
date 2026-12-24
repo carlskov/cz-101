@@ -18,7 +18,7 @@ CZ101Processor::CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir" })
+                            "pitch_env", "pitch_env_dir", "pitch_env_rate" })
         apvts.addParameterListener (id, this);
 
     // Start on the first factory program.
@@ -30,7 +30,7 @@ CZ101Processor::~CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir" })
+                            "pitch_env", "pitch_env_dir", "pitch_env_rate" })
         apvts.removeParameterListener (id, this);
 }
 
@@ -54,7 +54,8 @@ void CZ101Processor::parameterChanged (const juce::String& parameterID, float ne
              || parameterID == "dcw_decay" || parameterID == "dcw_sustain"
              || parameterID == "dcw_release" || parameterID == "dcw_end")
         target = EnvTarget::dcw;
-    else if (parameterID == "pitch_env" || parameterID == "pitch_env_dir")
+    else if (parameterID == "pitch_env" || parameterID == "pitch_env_dir"
+             || parameterID == "pitch_env_rate")
         target = EnvTarget::dco;
 
     if (target == EnvTarget::none)
@@ -213,6 +214,14 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
             newState.setProperty ("isLoadingPreset", true, nullptr);
             apvts.replaceState (newState);
 
+            // Parameter setter for the migrations below (the isLoadingPreset
+            // guard is active, so no env8 auto-disable is triggered).
+            const auto setParam = [this] (const char* id, int value)
+            {
+                if (auto* param = apvts.getParameter (id))
+                    param->setValueNotifyingHost (param->convertTo0to1 ((float) value));
+            };
+
             // One-time migration for sessions saved before the detune split:
             // the old build kept a single 0-99 "detune" knob plus derived
             // values as state properties. Move them into the hardware
@@ -233,11 +242,6 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
                 if (serialised > 15) --fine;
                 if (serialised > 31) --fine;
                 if (serialised > 47) --fine;
-                const auto setParam = [this] (const char* id, int value)
-                {
-                    if (auto* param = apvts.getParameter (id))
-                        param->setValueNotifyingHost (param->convertTo0to1 ((float) value));
-                };
                 setParam ("detune_pol", negative ? 1 : 0);
                 setParam ("detune_oct", std::min (3, notes / 12));
                 setParam ("detune_note", notes % 12);
@@ -246,6 +250,17 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
                 apvts.state.removeProperty ("detuneFineSemis", nullptr);
                 apvts.state.removeProperty ("detuneFineExact", nullptr);
                 apvts.state.removeProperty ("detune", nullptr);
+            }
+
+            // Pitch-env remap: sessions saved before pitchEnvRate existed
+            // stored the sweep SPEED in "pitch_env" with a fixed +/-24 st
+            // depth. Move speed -> pitch_env_rate and depth -> level 72
+            // (+24 st in hardware coarse units) to preserve the sound.
+            if (apvts.state.hasProperty ("pitch_env") && ! apvts.state.hasProperty ("pitch_env_rate"))
+            {
+                const int oldSpeed = juce::jlimit (0, 99, (int) apvts.state.getProperty ("pitch_env", 0));
+                setParam ("pitch_env_rate", oldSpeed);
+                setParam ("pitch_env", oldSpeed > 0 ? 72 : 0);
             }
 
             apvts.state.removeProperty ("isLoadingPreset", nullptr);

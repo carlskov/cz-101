@@ -49,8 +49,12 @@ struct Patch
     int vibratoRate = 60;   // 0..99 LFO speed, exponential 0.9..15 Hz
     int vibratoDelay = 30;  // 0..99
     int vibratoWave = 0;    // 0 = triangle, 1 = square, 2 = saw up, 3 = saw down
-    int pitchEnv = 0;       // 0..99 one-shot pitch sweep speed (0 = off)
-    int pitchEnvDir = 0;    // 0 = down, 1 = up
+    int pitchEnv = 0;       // 0..99 DCO env LEVEL in hardware units (0 = off):
+                            // <64 fine = level/16 st, >=64 coarse = (level-60)*2 st
+                            // (66 = +1 octave); see pitchmath::dcoLevelToSemitones
+    int pitchEnvDir = 0;    // 0 = down, 1 = up (extension: hardware derives the
+                            // direction from the step sequence)
+    int pitchEnvRate = 0;   // 0..99 DCO env RATE: sweep speed, 0 = slow, 99 = fast
 
     // Mix / misc
     int modLevel = 0;       // 0 = off, else ring modulation depth
@@ -107,6 +111,18 @@ namespace pitchmath
     inline double noteToHz (int note) noexcept
     {
         return 442.0 * std::pow (2.0, (double) (note - 69) / 12.0);
+    }
+
+    /** Hardware DCO envelope LEVEL (UI 0-99) to pitch offset in semitones.
+        Below 64 the level is in fine units (level/16 st, 6.25 cents per
+        unit); from 64 it is in coarse units ((level-60)*2 st), so 66 = +1
+        octave and 72 = +2. Matches the firmware storedLevel conversion
+        (u<64 ? u : u+4, stored bit 6 = coarse-units flag) and the chip
+        target shifts in EnvelopeGenerator8::fixedTarget. */
+    inline double dcoLevelToSemitones (int level) noexcept
+    {
+        const int l = std::clamp (level, 0, 99);
+        return l < 64 ? (double) l / 16.0 : (double) (l - 60) * 2.0;
     }
 
     /** DCW value after the key follow has been applied. Hardware KEY FOLLOW

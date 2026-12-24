@@ -312,10 +312,12 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         out.dcwKeyFollow = ld.dcwKeyFollow;
         out.dcwEnd = ld.dcw.steps[static_cast<size_t> (ld.dcw.end)].level;
 
-        // DCO pitch env fallback
+        // DCO pitch env fallback (simplified one-shot path): hardware
+        // LEVEL units for the depth, RATE for the sweep speed.
         if (ld.dco.end > 0 && ld.dco.steps[0].level > 0)
         {
-            out.pitchEnv = ld.dco.steps[0].rate;
+            out.pitchEnv = ld.dco.steps[0].level;
+            out.pitchEnvRate = ld.dco.steps[0].rate;
             out.pitchEnvDir = ld.dco.steps[0].directionDown ? 0 : 1;
         }
 

@@ -51,6 +51,7 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.vibrato == b.vibrato && a.vibratoRate == b.vibratoRate && a.vibratoDelay == b.vibratoDelay
         && a.vibratoWave == b.vibratoWave
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
+        && a.pitchEnvRate == b.pitchEnvRate
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
         && a.detuneCoarse == b.detuneCoarse
         && a.detuneFineSemis == b.detuneFineSemis
@@ -79,7 +80,7 @@ Patch examplePatch()
     p.dcwValue = 66;   p.dcwAttack = 9;   p.dcwDecay = 51;    p.dcwSustain = 13;
     p.dcwRelease = 88; p.dcwKeyFollow = 3; p.dcwEnd = 41;
     p.vibrato = 23;    p.vibratoDelay = 61; p.vibratoWave = 1;
-    p.pitchEnv = 44;   p.pitchEnvDir = 1;
+    p.pitchEnv = 44;   p.pitchEnvDir = 1;  p.pitchEnvRate = 33;
     p.modLevel = 37;   p.noiseLevel = 12;  p.detuneCoarse = -3; p.detuneFineSemis = -0.15625f;
     p.octaveRange = 1;  p.lineSelect = 2;
 
@@ -252,8 +253,9 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::vibratoRate,  0,  99, 60, "hw: VIBRATO RATE 0-99 (separate from depth)" },
     { cz101::pid::vibratoDelay, 0,  99, 30, "hw: VIBRATO DELAY 0-99" },
     { cz101::pid::vibratoWave,  0,   3,  0, "hw: VIBRATO WAVE = 1-4 (tri, sqr, saw up, saw down)" },
-    { cz101::pid::pitchEnv,     0,  99,  0, "flagged: hw DCO env LEVEL (66 = +1 octave)" },
-    { cz101::pid::pitchEnvDir,  0,   1,  0, "approximation of the hw envelope level sign" },
+    { cz101::pid::pitchEnv,     0,  99,  0, "hw: DCO env LEVEL; <64 fine = level/16 st, >=64 coarse = (level-60)*2 st (66 = +1 oct)" },
+    { cz101::pid::pitchEnvDir,  0,   1,  0, "ext: sweep sign (hw derives direction from the step sequence)" },
+    { cz101::pid::pitchEnvRate, 0,  99,  0, "hw: DCO env RATE 0-99 (0 = slow, 99 = fast)" },
     { cz101::pid::modLevel,     0,  99,  0, "ext: hw RING MODULATION is on/off per line" },
     { cz101::pid::noiseLevel,   0,  99,  0, "ext: hw NOISE is on/off per line" },
     { cz101::pid::detunePol,   0,   1,  0, "hw: DETUNE polarity +/- (patch byte 1 bit 0)" },
@@ -494,7 +496,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 36);   // 13 tone + 6 envelope + 17 mod
+    CHECK (strips.size() == 37);   // 13 tone + 6 envelope + 18 mod
 
     int stripsFullyChecked = 0;
 
@@ -545,7 +547,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 36);
+    CHECK (stripsFullyChecked == 37);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)

@@ -191,7 +191,7 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
 
     pitchEnvProgress = 0.0;
     pitchEnvDuration = patch.pitchEnv > 0
-                        ? EnvelopeGenerator::secondsForTime ((float) patch.pitchEnv, 0.004, 1.2)
+                        ? EnvelopeGenerator::secondsForTime ((float) patch.pitchEnvRate, 0.004, 1.2)
                         : 0.0;
 
     smoothedGain = 0.0f;
@@ -253,7 +253,8 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         pitchEnvProgress += 1.0 / (pitchEnvDuration * sampleRate);
         const float p = (float) std::min (pitchEnvProgress, 1.0);
         const float level = (1.0f - p) * (1.0f - p);
-        semitones1 += (patch.pitchEnvDir == 1 ? 1.0f : -1.0f) * level * 24.0f;
+        semitones1 += (patch.pitchEnvDir == 1 ? 1.0f : -1.0f) * level
+                      * (float) pitchmath::dcoLevelToSemitones (patch.pitchEnv);
     }
 
     // ---- Line 2: DCO pitch envelope (independent) --------------------------
