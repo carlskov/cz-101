@@ -5,6 +5,7 @@
 #include "PresetManager.h"
 #include "SysexParser.h"
 #include "SysexWriter.h"
+#include "FactorySysexData.h"
 #include "dsp/Voice.h"
 #include "ui/Controls.h"
 #include "ui/LegendButton.h"
@@ -31,19 +32,30 @@ bool patchesEqual (const Patch& a, const Patch& b)
     };
 
     return a.line1.wave == b.line1.wave
+        && a.line1.wave2 == b.line1.wave2
+        && a.line1.wave2Present == b.line1.wave2Present
+        && a.line1.window == b.line1.window
         && a.line2.wave == b.line2.wave
+        && a.line2.wave2 == b.line2.wave2
+        && a.line2.wave2Present == b.line2.wave2Present
+        && a.line2.window == b.line2.window
         && a.resonance == b.resonance
         && a.useUpd933 == b.useUpd933
         && a.dcaAttack == b.dcaAttack && a.dcaDecay == b.dcaDecay
         && a.dcaSustain == b.dcaSustain && a.dcaRelease == b.dcaRelease
+        && a.dcaKeyFollow == b.dcaKeyFollow && a.dcaVelocity == b.dcaVelocity
         && a.dcwValue == b.dcwValue && a.dcwAttack == b.dcwAttack
         && a.dcwDecay == b.dcwDecay && a.dcwSustain == b.dcwSustain
         && a.dcwRelease == b.dcwRelease && a.dcwEnd == b.dcwEnd
+        && a.dcwKeyFollow == b.dcwKeyFollow
         && a.vibrato == b.vibrato && a.vibratoRate == b.vibratoRate && a.vibratoDelay == b.vibratoDelay
         && a.vibratoWave == b.vibratoWave
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
         && a.detune == b.detune
+        && a.detuneCoarse == b.detuneCoarse
+        && a.detuneFineSemis == b.detuneFineSemis
+        && a.detuneFineExact == b.detuneFineExact
         && a.octaveRange == b.octaveRange
         && a.lineSelect == b.lineSelect
         && a.use8StageEnvelopes == b.use8StageEnvelopes
@@ -59,8 +71,10 @@ bool patchesEqual (const Patch& a, const Patch& b)
 Patch examplePatch()
 {
     Patch p;
-    p.line1 = { 2, 91, 0, 0 };
-    p.line2 = { 0, 34, 0, 0 };
+    p.line1 = { 2, 0, 3 };
+    p.line1.wave2 = 6;  p.line1.wave2Present = true;
+    p.line2 = { 0, 0, 5 };
+    p.line2.wave2 = 1;  p.line2.wave2Present = true;
     p.resonance = true;
     p.useUpd933 = true;
     p.dcaAttack = 12;  p.dcaDecay = 44;   p.dcaSustain = 71;  p.dcaRelease = 17;
@@ -1084,4 +1098,55 @@ TEST_CASE (sysex_writer_round_trip)
     // Key follow survived.
     CHECK (decoded.dcaKeyFollow == original.dcaKeyFollow);
     CHECK (decoded.dcwKeyFollow == original.dcwKeyFollow);
+}
+
+TEST_CASE (factory_presets_survive_the_plugin_parameter_round_trip)
+{
+    // The plugin engine is fed from Parameters::readPatch (PluginProcessor),
+    // so every factory preset must survive parseToPatch -> applyPatch ->
+    // readPatch unchanged. Regression guard: wave2/wave2Present had no
+    // persistence, so every dual-wave alternation preset (Elec. Organ,
+    // Fantastic Piano, etc.) played a static wave in the plugin while the
+    // render-tool validation path kept the alternation.
+    cz101::CZ101Processor proc;
+    auto& state = apvts (proc);
+
+    for (int i = 0; i < cz101::numFactorySysexPresets; ++i)
+    {
+        const auto& preset = cz101::factorySysexPresets[i];
+
+        Patch direct;
+        CHECK (cz101::SysexParser::parseToPatch (preset.data, cz101::FactorySysexPreset::size, direct));
+
+        cz101::Parameters::applyPatch (state, direct);
+        const Patch roundTripped = cz101::Parameters::readPatch (state);
+
+        if (! patchesEqual (direct, roundTripped))
+        {
+            std::printf ("  round-trip mismatch: %s (pos %d)\n", preset.name, i);
+            std::printf ("    L1 wave %d/%d w2 %d/%d pres %d/%d win %d/%d | L2 wave %d/%d w2 %d/%d pres %d/%d win %d/%d\n",
+                direct.line1.wave, roundTripped.line1.wave, direct.line1.wave2, roundTripped.line1.wave2,
+                (int) direct.line1.wave2Present, (int) roundTripped.line1.wave2Present,
+                direct.line1.window, roundTripped.line1.window,
+                direct.line2.wave, roundTripped.line2.wave, direct.line2.wave2, roundTripped.line2.wave2,
+                (int) direct.line2.wave2Present, (int) roundTripped.line2.wave2Present,
+                direct.line2.window, roundTripped.line2.window);
+            std::printf ("    detune %d/%d coarse %d/%d fine %.4f/%.4f exact %d/%d | dcaKF %d/%d dcaVel %d/%d dcwKF %d/%d\n",
+                direct.detune, roundTripped.detune, direct.detuneCoarse, roundTripped.detuneCoarse,
+                direct.detuneFineSemis, roundTripped.detuneFineSemis,
+                (int) direct.detuneFineExact, (int) roundTripped.detuneFineExact,
+                direct.dcaKeyFollow, roundTripped.dcaKeyFollow,
+                direct.dcaVelocity, roundTripped.dcaVelocity,
+                direct.dcwKeyFollow, roundTripped.dcwKeyFollow);
+        }
+        CHECK (patchesEqual (direct, roundTripped));
+
+        // line1Mod is derived from the Mod/Noise knobs on read-back; the
+        // parser keeps those knobs consistent with the raw bits, so the
+        // derivation must reproduce the raw modulation word exactly.
+        if (direct.line1Mod != roundTripped.line1Mod)
+            std::printf ("  line1Mod mismatch: %s raw=%#04x derived=%#04x\n",
+                         preset.name, direct.line1Mod, roundTripped.line1Mod);
+        CHECK (direct.line1Mod == roundTripped.line1Mod);
+    }
 }

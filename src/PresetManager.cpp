@@ -33,8 +33,8 @@ Patch makePatch (int wave1, int wave2,
                  int vib = 0, int vibDelay = 30, int detune = 50)
 {
     Patch p;
-    p.line1 = { wave1, 99, 0 };
-    p.line2 = { wave2, 99, 0 };
+    p.line1 = { wave1, 0, 0 };
+    p.line2 = { wave2, 0, 0 };
     p.resonance = resonance;
     p.dcaAttack = dcaA;  p.dcaDecay = dcaD;  p.dcaSustain = dcaS;  p.dcaRelease = dcaR;
     p.dcwValue = dcwVal; p.dcwAttack = dcwA; p.dcwDecay = dcwD;    p.dcwSustain = dcwS; p.dcwRelease = dcwR;

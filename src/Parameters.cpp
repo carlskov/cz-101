@@ -219,6 +219,12 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.line1.window  = getInt (state, pid::line1Window);
     p.line2.wave    = getInt (state, pid::line2Wave);
     p.line2.window  = getInt (state, pid::line2Window);
+    // Second waveform (cycle alternation) has no panel knob; it is persisted
+    // as state properties so loaded presets keep their dual-wave character.
+    p.line1.wave2 = (int) state.state.getProperty ("line1Wave2", p.line1.wave);
+    p.line1.wave2Present = (bool) state.state.getProperty ("line1Wave2Present", false);
+    p.line2.wave2 = (int) state.state.getProperty ("line2Wave2", p.line2.wave);
+    p.line2.wave2Present = (bool) state.state.getProperty ("line2Wave2Present", false);
     p.resonance     = getInt (state, pid::resonance) != 0;
     p.useUpd933     = getInt (state, pid::oscMode) != 0;
     p.dcaAttack     = getInt (state, pid::dcaAttack);
@@ -361,6 +367,10 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::line1Window, p.line1.window);
     set (pid::line2Wave, p.line2.wave);
     set (pid::line2Window, p.line2.window);
+    state.state.setProperty ("line1Wave2", p.line1.wave2, nullptr);
+    state.state.setProperty ("line1Wave2Present", p.line1.wave2Present, nullptr);
+    state.state.setProperty ("line2Wave2", p.line2.wave2, nullptr);
+    state.state.setProperty ("line2Wave2Present", p.line2.wave2Present, nullptr);
     set (pid::resonance, p.resonance ? 1 : 0);
     set (pid::oscMode, p.useUpd933 ? 1 : 0);
     set (pid::dcaAttack, p.dcaAttack);
