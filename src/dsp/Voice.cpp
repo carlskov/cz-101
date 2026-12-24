@@ -74,14 +74,11 @@ void Voice::setPatch (const Patch& newPatch) noexcept
     ringLevel = mixGain (patch.modLevel);
     noiseLevel = mixGain (patch.noiseLevel);
 
-    // Line 2 detune: hardware applies signed semitones = coarse (patch
-    // byte 3: octave*12+note) + fine (byte 2 / 256) to the even/line-2
-    // voice when the lines are paired. Loaded patches carry the exact fine
-    // value (detuneFineExact); the knob covers the fine part for live
-    // tweaking (+/- ~1 semitone).
-    const double fineSemis = patch.detuneFineExact ? (double) patch.detuneFineSemis
-                             : ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
-    const double detuneSemis = (double) patch.detuneCoarse + fineSemis;
+    // Line 2 detune: hardware applies signed 8.8-fixed semitones =
+    // coarse (byte 3: octave*12+note) + fine (byte 2 / 256) to the
+    // even/line-2 voice when the lines are paired. Both parts derive from
+    // the detune UI fields (polarity / OCT / NOTE / FINE) in readPatch.
+    const double detuneSemis = (double) patch.detuneCoarse + (double) patch.detuneFineSemis;
     line2Ratio = (float) std::pow (2.0, detuneSemis / 12.0);
 
     // Forward 8-stage envelope data to the DSP.

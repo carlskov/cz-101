@@ -55,14 +55,10 @@ struct Patch
     // Mix / misc
     int modLevel = 0;       // 0 = off, else ring modulation depth
     int noiseLevel = 0;     // 0 = off, else noise level
-    int detune = 50;        // 0..99, 50 = in tune (fine part, +/- ~1 semitone)
-    int detuneCoarse = 0;   // signed integer semitones from patch byte 3
-                            // (octave*12 + note, hardware 0-47); parser-set,
-                            // added on top of the fine knob for line 2
-    float detuneFineSemis = 0.0f; // exact signed fine detune in semitones
-                            // (patch byte 2 / 256); used when detuneFineExact
-    bool detuneFineExact = false; // true = render detuneFineSemis, not the knob
-                            // (knob quantization would detune loaded patches)
+    int detuneCoarse = 0;   // signed integer semitones (hardware byte 3:
+                            // octave*12 + note, UI range 0-47, polarity sign)
+    float detuneFineSemis = 0.0f; // signed fine detune in semitones
+                            // (hardware byte 2 / 256, 8.8 fixed point)
     int line1Mod = 0;       // line-1 modulation bits (byte 15 & 0x3C):
                             // ring 0x20, pitch-mod enable 0x10,
                             // pitch-mod noise source 0x08, mute 0x04
@@ -111,13 +107,6 @@ namespace pitchmath
     inline double noteToHz (int note) noexcept
     {
         return 442.0 * std::pow (2.0, (double) (note - 69) / 12.0);
-    }
-
-    /** Detune knob to cents (about +/- 100 cents at the extremes). */
-    inline double detuneCents (int detune) noexcept
-    {
-        const double n = ((double) detune - 50.0) / 50.0;
-        return 70.0 * n + 30.0 * n * n * n;
     }
 
     /** DCW value after the key follow has been applied. Hardware KEY FOLLOW

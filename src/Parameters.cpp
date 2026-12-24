@@ -44,7 +44,10 @@ constexpr ParamInfo paramInfo[] =
     { pid::pitchEnvDir,   "Pitch Env Dir",  0,   1,  0 },
     { pid::modLevel,      "Mod",            0,  99,  0 },
     { pid::noiseLevel,    "Noise",          0,  99,  0 },
-    { pid::detune,        "Detune",         0,  99, 50 },
+    { pid::detunePol,     "Detune +/-",     0,   1,  0 },
+    { pid::detuneOct,     "Detune Oct",     0,   3,  0 },
+    { pid::detuneNote,    "Detune Note",    0,  11,  0 },
+    { pid::detuneFine,    "Detune Fine",    0,  60,  0 },
     { pid::octaveRange,   "Octave Range",   0,   2,  1 },
     { pid::lineSelect,    "Line Select",    0,   3,  3 },
     { pid::bendRange,     "Bend Range",     0,  12,  2 },
@@ -65,7 +68,7 @@ bool isChoiceParameter (int id) noexcept
         || id == pid::oscMode || id == pid::vibratoWave || id == pid::pitchEnvDir
         || id == pid::line1Window || id == pid::line2Window
         || id == pid::octaveRange || id == pid::lineSelect
-        || id == pid::portamentoOn;
+        || id == pid::portamentoOn || id == pid::detunePol;
 }
 
 juce::String choiceText (int id, int value)
@@ -92,6 +95,7 @@ juce::String choiceText (int id, int value)
             return shapes[juce::jlimit (0, 3, value)];
         }
         case pid::pitchEnvDir:   return value == 0 ? "DOWN" : "UP";
+        case pid::detunePol:     return value == 0 ? "+" : "-";
         case pid::octaveRange:
         {
             static const char* names[] = { "-1", "0", "+1" };
@@ -140,7 +144,10 @@ juce::String Parameters::paramId (int id)
         case pid::pitchEnvDir:   return "pitch_env_dir";
         case pid::modLevel:      return "mod_level";
         case pid::noiseLevel:    return "noise_level";
-        case pid::detune:        return "detune";
+        case pid::detunePol:     return "detune_pol";
+        case pid::detuneOct:     return "detune_oct";
+        case pid::detuneNote:    return "detune_note";
+        case pid::detuneFine:    return "detune_fine";
         case pid::octaveRange:   return "octave_range";
         case pid::lineSelect:    return "line_select";
         case pid::bendRange:     return "bend_range";
@@ -248,10 +255,20 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.pitchEnvDir   = getInt (state, pid::pitchEnvDir);
     p.modLevel      = getInt (state, pid::modLevel);
     p.noiseLevel    = getInt (state, pid::noiseLevel);
-    p.detune        = getInt (state, pid::detune);
-    p.detuneCoarse  = (int) state.state.getProperty ("detuneCoarse", 0);
-    p.detuneFineSemis = (float) state.state.getProperty ("detuneFineSemis", 0.0f);
-    p.detuneFineExact = (bool) state.state.getProperty ("detuneFineExact", false);
+    // Detune: the hardware UI fields (polarity, OCT 0-3, NOTE 0-11, FINE
+    // 0-60) encode to signed 8.8-fixed semitones — byte3 = oct*12 + note,
+    // byte2 = serialise(fine) << 2 (firmware ui_detune_modified_fine_
+    // serialise_2bfb). serialise adds 1/2/3 above 15/30/45, so the byte
+    // values 16/32/48 never occur; audio fine = byte2/256 semitones.
+    const int detuneSign = getInt (state, pid::detunePol) ? -1 : 1;
+    const int detuneFineUi = getInt (state, pid::detuneFine);
+    int detuneSerialised = detuneFineUi;
+    if (detuneFineUi > 15) ++detuneSerialised;
+    if (detuneFineUi > 30) ++detuneSerialised;
+    if (detuneFineUi > 45) ++detuneSerialised;
+    p.detuneCoarse = detuneSign * (getInt (state, pid::detuneOct) * 12
+                                   + getInt (state, pid::detuneNote));
+    p.detuneFineSemis = (float) (detuneSign * (detuneSerialised * 4) / 256.0);
     // Modulation bits derive from the UI knobs (ring / noise); this covers
     // every factory preset (ring 0x20, pitch-mod+noise 0x18).
     p.line1Mod      = (p.modLevel > 0 ? 0x20 : 0) | (p.noiseLevel > 0 ? 0x18 : 0);
@@ -394,10 +411,27 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::pitchEnvDir, p.pitchEnvDir);
     set (pid::modLevel, p.modLevel);
     set (pid::noiseLevel, p.noiseLevel);
-    set (pid::detune, p.detune);
-    state.state.setProperty ("detuneCoarse", p.detuneCoarse, nullptr);
-    state.state.setProperty ("detuneFineSemis", p.detuneFineSemis, nullptr);
-    state.state.setProperty ("detuneFineExact", p.detuneFineExact, nullptr);
+    // Derive the hardware detune UI fields from the patch's signed
+    // semitones — the inverse of readPatch's encoding (firmware
+    // ui_detune_convert_fine_value_2c0d). Fine values whose serialized
+    // form would be 16/32/48 are not hardware-representable and snap to
+    // the nearest representable step, exactly like turning the knob.
+    {
+        const double totalSemis = (double) p.detuneCoarse + (double) p.detuneFineSemis;
+        const bool negative = totalSemis < 0.0;
+        const double absTotal = std::abs (totalSemis);
+        const double floorAbs = std::floor (absTotal);
+        const int notes = std::min (47, (int) floorAbs);
+        const int serialised = std::clamp ((int) std::lround ((absTotal - floorAbs) * 64.0), 0, 63);
+        int fine = serialised;
+        if (serialised > 15) --fine;
+        if (serialised > 31) --fine;
+        if (serialised > 47) --fine;
+        set (pid::detunePol, negative ? 1 : 0);
+        set (pid::detuneOct, std::min (3, notes / 12));
+        set (pid::detuneNote, notes % 12);
+        set (pid::detuneFine, std::clamp (fine, 0, 60));
+    }
     set (pid::octaveRange, p.octaveRange + 1);  // -1,0,+1 -> 0,1,2
     set (pid::lineSelect, p.lineSelect);
 

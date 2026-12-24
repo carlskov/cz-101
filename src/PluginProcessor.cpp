@@ -18,7 +18,7 @@ CZ101Processor::CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir", "detune" })
+                            "pitch_env", "pitch_env_dir" })
         apvts.addParameterListener (id, this);
 
     // Start on the first factory program.
@@ -30,7 +30,7 @@ CZ101Processor::~CZ101Processor()
     for (const char* id : { "dca_attack", "dca_decay", "dca_sustain", "dca_release",
                             "dcw_value", "dcw_attack", "dcw_decay", "dcw_sustain",
                             "dcw_release", "dcw_end",
-                            "pitch_env", "pitch_env_dir", "detune" })
+                            "pitch_env", "pitch_env_dir" })
         apvts.removeParameterListener (id, this);
 }
 
@@ -40,14 +40,6 @@ void CZ101Processor::parameterChanged (const juce::String& parameterID, float ne
     // approximation values programmatically — those shouldn't disable env8).
     if ((bool) apvts.state.getProperty ("isLoadingPreset", false))
         return;
-
-    // User moved the detune knob: render from the knob value, not the exact
-    // fine detune carried by a loaded patch.
-    if (parameterID == "detune")
-    {
-        apvts.state.setProperty ("detuneFineExact", false, nullptr);
-        return;
-    }
 
     // Map the changed parameter to the envelope it belongs to. When the user
     // tweaks an ADSR envelope param while 8-stage mode is active, disable the
@@ -204,6 +196,42 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
             auto newState = juce::ValueTree::fromXml (*xml);
             newState.setProperty ("isLoadingPreset", true, nullptr);
             apvts.replaceState (newState);
+
+            // One-time migration for sessions saved before the detune split:
+            // the old build kept a single 0-99 "detune" knob plus derived
+            // values as state properties. Move them into the hardware
+            // polarity/OCT/NOTE/FINE parameters, then drop the legacy keys.
+            if (apvts.state.hasProperty ("detuneCoarse") || apvts.state.hasProperty ("detune"))
+            {
+                const int coarse = (int) apvts.state.getProperty ("detuneCoarse", 0);
+                const bool exact = (bool) apvts.state.getProperty ("detuneFineExact", false);
+                const double fineSemis = exact ? (double) apvts.state.getProperty ("detuneFineSemis", 0.0)
+                    : ((double) (int) apvts.state.getProperty ("detune", 50) - 50.0) / 50.0;
+                const double totalSemis = (double) coarse + fineSemis;
+                const bool negative = totalSemis < 0.0;
+                const double absTotal = std::abs (totalSemis);
+                const double floorAbs = std::floor (absTotal);
+                const int notes = std::min (47, (int) floorAbs);
+                const int serialised = juce::jlimit (0, 63, (int) std::lround ((absTotal - floorAbs) * 64.0));
+                int fine = serialised;
+                if (serialised > 15) --fine;
+                if (serialised > 31) --fine;
+                if (serialised > 47) --fine;
+                const auto setParam = [this] (const char* id, int value)
+                {
+                    if (auto* param = apvts.getParameter (id))
+                        param->setValueNotifyingHost (param->convertTo0to1 ((float) value));
+                };
+                setParam ("detune_pol", negative ? 1 : 0);
+                setParam ("detune_oct", std::min (3, notes / 12));
+                setParam ("detune_note", notes % 12);
+                setParam ("detune_fine", juce::jlimit (0, 60, fine));
+                apvts.state.removeProperty ("detuneCoarse", nullptr);
+                apvts.state.removeProperty ("detuneFineSemis", nullptr);
+                apvts.state.removeProperty ("detuneFineExact", nullptr);
+                apvts.state.removeProperty ("detune", nullptr);
+            }
+
             apvts.state.removeProperty ("isLoadingPreset", nullptr);
         }
 }

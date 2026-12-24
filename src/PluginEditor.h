@@ -45,7 +45,7 @@ private:
     std::unique_ptr<DcaEnvelopeDisplay> dcaDisplay;
 
     SectionPanel panelMod { "3   VIBRATO  /  MOD  /  TUNE" };
-    std::array<std::unique_ptr<ParameterStrip>, 14> modStrips;
+    std::array<std::unique_ptr<ParameterStrip>, 17> modStrips;
 
     juce::MidiKeyboardComponent keyboard;
     KnobStrip chorusStrip { proc.parameters(), pid::chorus, "Chorus" };

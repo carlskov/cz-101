@@ -42,7 +42,15 @@ Patch makePatch (int wave1, int wave2,
     p.noiseLevel = noise;
     p.vibrato = vib;
     p.vibratoDelay = vibDelay;
-    p.detune = detune;
+    // Legacy knob scale -> semitones, snapped to the hardware fine grid
+    // (k/64 semitones; the serialized values 16/32/48 are not representable).
+    const double fineSemis = (detune - 50) / 50.0;
+    int serialised = (int) std::lround (std::abs (fineSemis) * 64.0);
+    if (serialised == 16) serialised = 15;
+    else if (serialised == 32) serialised = 31;
+    else if (serialised == 48) serialised = 47;
+    serialised = std::min (serialised, 63);
+    p.detuneFineSemis = (float) (fineSemis < 0.0 ? -serialised / 64.0 : serialised / 64.0);
     return p;
 }
 
@@ -67,7 +75,7 @@ std::vector<FactoryProgram> buildPrograms()
     // ---- String / pad ---------------------------------------------------
     list.push_back ({ "Strings", "STRING",
         [] { auto p = makePatch (W (0), 1, 44, 29, 85, 39, 60, 69, 50, 40, 55);
-             p.vibrato = 25; p.vibratoRate = 25; p.vibratoDelay = 40; p.detune = 56; return p; }() });
+             p.vibrato = 25; p.vibratoRate = 25; p.vibratoDelay = 40; p.detuneFineSemis = 0.125f; return p; }() });
     list.push_back ({ "Warm Pad", "STRING",
         [] { auto p = makePatch (W (0), 1, 29, 19, 90, 29, 45, 54, 60, 30, 65, false, 0, 0, 10, 50, 62);
              p.vibratoRate = 10; p.dcwEnd = 35; return p; }() });
@@ -89,7 +97,7 @@ std::vector<FactoryProgram> buildPrograms()
     list.push_back ({ "Clav", "KEYS", makePatch (W (0), 1, 99, 74, 0, 87, 99, 99, 59, 0, 89) });
     list.push_back ({ "Bell Keys", "KEYS",
         [] { auto p = makePatch (W (0), 1, 99, 39, 0, 59, 99, 99, 29, 0, 59);
-             p.modLevel = 35; p.detune = 0; return p; }() });
+             p.modLevel = 35; p.detuneCoarse = -1; return p; }() });
 
     // ---- Leads ----------------------------------------------------------
     list.push_back ({ "Saw Lead", "LEAD",
@@ -103,7 +111,7 @@ std::vector<FactoryProgram> buildPrograms()
     // ---- Pads / movement -----------------------------------------------
     list.push_back ({ "Sweep Pad", "PAD",
         [] { auto p = makePatch (W (0), 1, 59, 29, 85, 39, 20, 39, 19, 70, 34);
-             p.dcwEnd = 90; p.detune = 60; return p; }() });
+             p.dcwEnd = 90; p.detuneFineSemis = 0.203125f; return p; }() });
 
     // ---- Effects --------------------------------------------------------
     list.push_back ({ "Alarm", "FX",
@@ -114,7 +122,7 @@ std::vector<FactoryProgram> buildPrograms()
              p.noiseLevel = 70; return p; }() });
     list.push_back ({ "Ring Mod", "FX",
         [] { auto p = makePatch (W (2), 1, 99, 59, 80, 74, 99, 99, 64, 50, 69);
-             p.modLevel = 99; p.detune = 20; return p; }() });
+             p.modLevel = 99; p.detuneFineSemis = -0.59375f; return p; }() });
 
     return list;
 }

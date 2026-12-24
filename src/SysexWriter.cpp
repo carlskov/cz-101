@@ -155,11 +155,9 @@ std::vector<uint8_t> SysexWriter::patchToSysex (const Patch& patch)
     // octave*12+note (UI: OCT 0-3, NOTE 0-11); byte 2 is the fine fraction,
     // written by the hardware UI as fine_value << 2 (so a multiple of 4;
     // the serialized fine_value skips 16/32/48).
-    // Our patch stores coarse integer semitones + a fine knob (+/- ~1 st).
+    // Our patch stores the same signed 8.8 semitones (coarse + fine).
     const int coarse = std::clamp (patch.detuneCoarse, -127, 127);
-    const double fineSemis = patch.detuneFineExact ? (double) patch.detuneFineSemis
-                             : ((double) std::clamp (patch.detune, 0, 99) - 50.0) / 50.0;
-    const double totalSemis = (double) coarse + fineSemis;
+    const double totalSemis = (double) coarse + (double) patch.detuneFineSemis;
     const bool negative = totalSemis < 0.0;
     const double absTotal = std::abs (totalSemis);
     const int notes = std::min (127, (int) std::floor (absTotal));

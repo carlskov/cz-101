@@ -52,10 +52,8 @@ bool patchesEqual (const Patch& a, const Patch& b)
         && a.vibratoWave == b.vibratoWave
         && a.pitchEnv == b.pitchEnv && a.pitchEnvDir == b.pitchEnvDir
         && a.modLevel == b.modLevel && a.noiseLevel == b.noiseLevel
-        && a.detune == b.detune
         && a.detuneCoarse == b.detuneCoarse
         && a.detuneFineSemis == b.detuneFineSemis
-        && a.detuneFineExact == b.detuneFineExact
         && a.octaveRange == b.octaveRange
         && a.lineSelect == b.lineSelect
         && a.use8StageEnvelopes == b.use8StageEnvelopes
@@ -82,7 +80,7 @@ Patch examplePatch()
     p.dcwRelease = 88; p.dcwKeyFollow = 3; p.dcwEnd = 41;
     p.vibrato = 23;    p.vibratoDelay = 61; p.vibratoWave = 1;
     p.pitchEnv = 44;   p.pitchEnvDir = 1;
-    p.modLevel = 37;   p.noiseLevel = 12;  p.detune = 63;
+    p.modLevel = 37;   p.noiseLevel = 12;  p.detuneCoarse = -3; p.detuneFineSemis = -0.15625f;
     p.octaveRange = 1;  p.lineSelect = 2;
 
     // 8-stage envelope data
@@ -258,7 +256,10 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::pitchEnvDir,  0,   1,  0, "approximation of the hw envelope level sign" },
     { cz101::pid::modLevel,     0,  99,  0, "ext: hw RING MODULATION is on/off per line" },
     { cz101::pid::noiseLevel,   0,  99,  0, "ext: hw NOISE is on/off per line" },
-    { cz101::pid::detune,       0,  99, 50, "simplified: hw detune is +/- OCT 0-3 + NOTE 0-11 + FINE 0-60" },
+    { cz101::pid::detunePol,   0,   1,  0, "hw: DETUNE polarity +/- (patch byte 1 bit 0)" },
+    { cz101::pid::detuneOct,   0,   3,  0, "hw: DETUNE OCT 0-3 (byte 3 = oct*12 + note)" },
+    { cz101::pid::detuneNote,  0,  11,  0, "hw: DETUNE NOTE 0-11 (byte 3 = oct*12 + note)" },
+    { cz101::pid::detuneFine,  0,  60,  0, "hw: DETUNE FINE 0-60 (byte 2 = serialise(fine) << 2)" },
     { cz101::pid::octaveRange,  0,   2,  1, "hw: OCTAVE RANGE = -1/0/+1 (stored 0/1/2, displayed -1/0/+1)" },
     { cz101::pid::lineSelect,   0,   3,  3, "hw: LINE SELECT = 1/2/1+1'/1+2'" },
     { cz101::pid::bendRange,    0,  12,  2, "hw: BEND RANGE = 0-12 semitones" },
@@ -493,7 +494,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 33);   // 13 tone + 6 envelope + 14 mod
+    CHECK (strips.size() == 36);   // 13 tone + 6 envelope + 17 mod
 
     int stripsFullyChecked = 0;
 
@@ -544,7 +545,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 33);
+    CHECK (stripsFullyChecked == 36);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
@@ -996,7 +997,8 @@ TEST_CASE (sysex_writer_round_trip)
     original.pitchEnvDir = 1;
     original.modLevel = 45;
     original.noiseLevel = 0;
-    original.detune = 62;
+    original.detuneCoarse = 2;
+    original.detuneFineSemis = 0.15625f;   // serialized fine 10 -> byte 40; exact 8.8 step
 
     // 8-stage envelope data (line 1)
     original.use8StageEnvelopes = true;
@@ -1067,6 +1069,8 @@ TEST_CASE (sysex_writer_round_trip)
     CHECK (decoded.line2.wave == original.line2.wave);
     CHECK (decoded.useUpd933 == original.useUpd933);
     CHECK (decoded.use8StageEnvelopes == original.use8StageEnvelopes);
+    CHECK (decoded.detuneCoarse == original.detuneCoarse);
+    CHECK (decoded.detuneFineSemis == original.detuneFineSemis);
 
     // Verify 8-stage envelope data survived.
     CHECK (decoded.dcaEnv8.enabled == original.dcaEnv8.enabled);
@@ -1131,10 +1135,9 @@ TEST_CASE (factory_presets_survive_the_plugin_parameter_round_trip)
                 direct.line2.wave, roundTripped.line2.wave, direct.line2.wave2, roundTripped.line2.wave2,
                 (int) direct.line2.wave2Present, (int) roundTripped.line2.wave2Present,
                 direct.line2.window, roundTripped.line2.window);
-            std::printf ("    detune %d/%d coarse %d/%d fine %.4f/%.4f exact %d/%d | dcaKF %d/%d dcaVel %d/%d dcwKF %d/%d\n",
-                direct.detune, roundTripped.detune, direct.detuneCoarse, roundTripped.detuneCoarse,
+            std::printf ("    coarse %d/%d fine %.4f/%.4f | dcaKF %d/%d dcaVel %d/%d dcwKF %d/%d\n",
+                direct.detuneCoarse, roundTripped.detuneCoarse,
                 direct.detuneFineSemis, roundTripped.detuneFineSemis,
-                (int) direct.detuneFineExact, (int) roundTripped.detuneFineExact,
                 direct.dcaKeyFollow, roundTripped.dcaKeyFollow,
                 direct.dcaVelocity, roundTripped.dcaVelocity,
                 direct.dcwKeyFollow, roundTripped.dcwKeyFollow);

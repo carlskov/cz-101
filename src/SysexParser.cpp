@@ -167,13 +167,17 @@ bool SysexParser::parse (const uint8_t* raw, size_t size, PresetData& out)
     out.octave = (data[0] >> 2) & 3;
 
     // Detune
-    // FINE uses a non-linear encoding: byte high nibble selects range
-    // (0: 0-15, 1: 16-30, 2: 31-45, 3: 46-60), low nibble is offset.
-    // Formula: FINE = (byte >> 4) * 15 + (byte & 0x0F)
+    // byte2 = serialise(FINE) << 2, where serialise(L) = L + (L>15) +
+    // (L>30) + (L>45) (firmware ui_detune_modified_fine_serialise_2bfb).
+    // The UI linear value is recovered with the inverse convert():
+    // L = S - (S>15) - (S>31) - (S>47); S = 16/32/48 never occur.
     out.detunePolarity = data[1] & 1;
     out.detuneFineByte = data[2];
     out.detuneNotesByte = data[3] & 0x7F;   // hardware masks bit 7 of the word's high byte
-    out.detuneFine = (data[2] >> 4) * 15 + (data[2] & 0x0F);
+    {
+        const int serialised = data[2] >> 2;
+        out.detuneFine = serialised - (serialised > 15) - (serialised > 31) - (serialised > 47);
+    }
     out.detuneOctave = std::min (3, data[3] / 12);
     out.detuneNote = std::min (11, data[3] % 12);
 
@@ -347,19 +351,14 @@ bool SysexParser::parseToPatch (const uint8_t* raw, size_t size, Patch& out)
         // only, when the lines are paired. Byte 3 is octave*12 + note
         // (hardware UI: OCT 0-3, NOTE 0-11); byte 2 is the fine fraction
         // (hardware UI writes fine_value << 2).
-        // Our knob covers the fine part (+/- ~1 semitone); the integer part
-        // is kept exactly in detuneCoarse so presets like Synth Brass
-        // (+12.125 st) or Electric Piano (+30 st) sound correct.
+        // Both parts are kept exactly as signed 8.8 semitones; applyPatch
+        // derives the OCT/NOTE/FINE/polarity UI fields from them, so
+        // presets like Synth Brass (+12.125 st) or Electric Piano (+30 st)
+        // sound correct and survive the knob round-trip.
         const int sign = preset.detunePolarity ? -1 : 1;
         const int notes = preset.detuneNotesByte & 0x7F;
         out.detuneCoarse = sign * notes;
-        const double fineSemis = sign * (double) preset.detuneFineByte / 256.0;
-        out.detune = std::clamp ((int) std::lround (50.0 + fineSemis * 50.0), 0, 99);
-        // Keep the exact fine value for rendering: the 0-99 knob quantizes
-        // to ~2 cents, which audibly detunes loaded patches (beat-phase
-        // drift against hardware within a held note).
-        out.detuneFineSemis = (float) fineSemis;
-        out.detuneFineExact = true;
+        out.detuneFineSemis = (float) (sign * (double) preset.detuneFineByte / 256.0);
     }
 
     // Vibrato (shared)

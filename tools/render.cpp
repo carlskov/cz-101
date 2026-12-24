@@ -214,7 +214,7 @@ int main (int argc, char** argv)
         engine.prepare (sampleRate);
         cz101::Patch p;
         p.modLevel = 99;
-        p.detune = 42;                        // detuned line 2 -> audible sidebands
+        p.detuneFineSemis = -0.16f;            // detuned line 2 -> audible sidebands
         p.dcaSustain = 99; p.dcaDecay = 99; p.dcaAttack = 0;
         engine.setPatch (p);
         engine.setChorusAmount (0.0f);

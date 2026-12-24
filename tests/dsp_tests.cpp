@@ -545,9 +545,6 @@ TEST_CASE (pitchmath_helpers)
     // Hardware tuning: the uPD933 pitch table is built around A4 = 442 Hz.
     CHECK_NEAR (cz101::pitchmath::noteToHz (69), 442.0, 0.01);
     CHECK_NEAR (cz101::pitchmath::noteToHz (81), 884.0, 0.01);
-    CHECK_NEAR (cz101::pitchmath::detuneCents (50), 0.0, 1.0e-9);
-    CHECK (cz101::pitchmath::detuneCents (99) > 0.0);
-    CHECK (cz101::pitchmath::detuneCents (0) < 0.0);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 0, 60), 50.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (50, 9, 72), 44.0, 1.0e-6);
     CHECK_NEAR (cz101::pitchmath::dcwForNote (98, 9, 90), 83.0, 1.0e-6);
