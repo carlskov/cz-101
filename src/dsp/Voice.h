@@ -36,6 +36,11 @@ public:
                 double glideFromHz = 0.0, double glideTimeSec = 0.0) noexcept;
     void release() noexcept;
 
+    /** Hard cut: silence immediately with no release phase (PANIC button,
+        MIDI All Sound Off). Forces every envelope to idle so isActive()
+        goes false and the engine stops rendering this voice at once. */
+    void kill() noexcept;
+
     /** Adds one sample to `outMono` and advances the envelopes.
         `vibratoSemitones` is the shared hardware vibrato LFO's current
         pitch offset (the engine owns the single shared LFO, as on the

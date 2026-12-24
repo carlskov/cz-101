@@ -218,6 +218,22 @@ void Voice::release() noexcept
     }
 }
 
+void Voice::kill() noexcept
+{
+    held = false;
+    dca.reset();
+    dcw.reset();
+    dca8.reset();
+    dcw8.reset();
+    dco8.reset();
+    dca8Line2.reset();
+    dcw8Line2.reset();
+    dco8Line2.reset();
+    gain = 0.0f;
+    smoothedGain = 0.0f;
+    smoothedGainLine2 = 0.0f;
+}
+
 void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
 {
     const bool use8Stage = patch.use8StageEnvelopes;

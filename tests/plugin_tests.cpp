@@ -697,23 +697,46 @@ TEST_CASE (init_and_panic_buttons_do_their_jobs)
     CHECK (patchesEqual (cz101::Parameters::readPatch (apvts (fx.processor)),
                          cz101::PresetManager::factoryPrograms()[0].patch));
 
-    // PANIC releases everything that is sounding.
+    // PANIC hard-cuts everything that is sounding. Set the DCA release to
+    // its slowest first: a soft "all notes off" would then ring for ~12 s
+    // and could not pass as a hard cut.
+    if (auto* rel = fx.processor.parameters().getParameter ("dca_release"))
+        rel->setValueNotifyingHost (rel->convertTo0to1 (0.0f));
+
     fx.processor.keyboard().noteOn (1, 48, 0.9f);
     fx.processor.keyboard().noteOn (1, 60, 0.9f);
 
     juce::AudioBuffer<float> buffer (2, 512);
     juce::MidiBuffer midi;
-    buffer.clear();
-    midi.clear();
-    fx.processor.processBlock (buffer, midi);
+    double sounding = 0.0;
+
+    for (int i = 0; i < 10; ++i)
+    {
+        buffer.clear();
+        midi.clear();
+        fx.processor.processBlock (buffer, midi);
+        sounding += rms (buffer.getReadPointer (0), buffer.getNumSamples());
+    }
+
+    CHECK (sounding > 0.01);
     CHECK (fx.processor.getEngineStatus().heldNotes > 0);
 
     panic->triggerClick();
     pumpMessageLoop();
-    buffer.clear();
-    midi.clear();
-    fx.processor.processBlock (buffer, midi);
+
+    // Silent from the very next block — no release tail.
+    double tail = 0.0;
+
+    for (int i = 0; i < 4; ++i)
+    {
+        buffer.clear();
+        midi.clear();
+        fx.processor.processBlock (buffer, midi);
+        tail += rms (buffer.getReadPointer (0), buffer.getNumSamples());
+    }
+
     CHECK (fx.processor.getEngineStatus().heldNotes == 0);
+    CHECK (tail < 1.0e-4);
 }
 
 // ---- Response curves (docs/PLAN_CONTROL_FIDELITY.md step 3) -------------------

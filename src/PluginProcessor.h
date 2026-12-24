@@ -63,6 +63,11 @@ public:
     const ScopeFifo& scope() const noexcept { return scopeFifo; }
     juce::MidiKeyboardState& keyboard() noexcept { return keyboardState; }
 
+    /** Hard-cut all sound (PANIC button). Safe to call from the message
+        thread: the audio thread performs the cut at the top of the next
+        block. Also releases all keys in the keyboard state. */
+    void panic();
+
     SynthEngine::Status getEngineStatus() const noexcept { return engine.getStatus(); }
     Patch getCurrentPatch() const noexcept { return patchSnapshot.load (std::memory_order_relaxed); }
 
@@ -77,6 +82,7 @@ private:
     std::atomic<Patch> patchSnapshot;
     ScopeFifo scopeFifo;
     juce::MidiKeyboardState keyboardState;
+    std::atomic<bool> panicRequested { false };   // message thread -> audio thread
     double currentSampleRate = 44100.0;
     float pitchBendSemitones = 0.0f;  // Current pitch bend offset in semitones
 

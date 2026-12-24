@@ -131,11 +131,11 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     keyboard.setOctaveForMiddleC (4);
 
     initButton.setTooltip ("First factory program");
-    panicButton.setTooltip ("All notes off");
+    panicButton.setTooltip ("Cut all sound immediately");
     loadButton.setTooltip ("Load .syx patch file");
     saveButton.setTooltip ("Save patch as .syx file");
     initButton.onClick = [this] { proc.presets().loadProgram (0); };
-    panicButton.onClick = [this] { proc.keyboard().allNotesOff (0); };
+    panicButton.onClick = [this] { proc.panic(); };
     loadButton.onClick = [this]
     {
         juce::FileChooser chooser ("Load CZ-101 Patch",

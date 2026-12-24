@@ -39,6 +39,11 @@ public:
     void noteOff (int midiNote) noexcept;
     void allNotesOff() noexcept;
 
+    /** Hard cut: silence all voices immediately with no release tail
+        (PANIC button, MIDI All Sound Off CC 120). Also clears the chorus
+        delay lines and DC blocker state so nothing rings on. */
+    void panic() noexcept;
+
     /** Master level, 0..1 where 1 is the nominal output. */
     void setMasterLevel (float gain) noexcept { masterLevel = std::clamp (gain, 0.0f, 1.0f); }
     void setChorusAmount (float amount) noexcept { chorus.setAmount (amount); }

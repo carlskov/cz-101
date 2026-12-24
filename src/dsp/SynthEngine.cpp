@@ -164,6 +164,15 @@ void SynthEngine::allNotesOff() noexcept
             v.release();
 }
 
+void SynthEngine::panic() noexcept
+{
+    for (auto& v : voices)
+        v.kill();
+
+    chorus.reset();
+    dcAvg = 0.0f;
+}
+
 void SynthEngine::renderSample (float& left, float& right) noexcept
 {
     float mono = 0.0f;

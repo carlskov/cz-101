@@ -80,6 +80,14 @@ void CZ101Processor::parameterChanged (const juce::String& parameterID, float ne
     }
 }
 
+void CZ101Processor::panic()
+{
+    // Flag the audio thread (it owns the engine); clearing the keyboard
+    // state here is safe — MidiKeyboardState has its own lock.
+    panicRequested.store (true, std::memory_order_release);
+    keyboardState.allNotesOff (0);
+}
+
 void CZ101Processor::prepareToPlay (double sampleRate, int)
 {
     currentSampleRate = sampleRate;
@@ -98,6 +106,12 @@ void CZ101Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     juce::ScopedNoDenormals noDenormals;
 
     buffer.clear();
+
+    // PANIC: hard-cut voices before this block renders (set from the
+    // message thread by the PANIC button).
+    if (panicRequested.exchange (false, std::memory_order_acq_rel))
+        engine.panic();
+
     keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
 
     // One patch snapshot per block: no per-sample parameter reads.
@@ -146,8 +160,10 @@ void CZ101Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 pitchBendSemitones = normalized * (float) bendRange;
                 engine.setPitchBend (pitchBendSemitones);
             }
-            else if (message.isAllNotesOff() || message.isAllSoundOff())
-                engine.allNotesOff();
+            else if (message.isAllSoundOff())
+                engine.panic();          // CC 120: mute immediately
+            else if (message.isAllNotesOff())
+                engine.allNotesOff();    // CC 123: release all notes
         }
 
         float l = 0.0f;
