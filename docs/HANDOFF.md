@@ -89,7 +89,8 @@ src/dsp/            engine, plain C++ (no JUCE), unit tested
                     Voice, SynthEngine, Chorus, Lfo, WhiteNoise
 src/                JUCE glue: Parameters (APVTS; paramInfo table is indexed
                     by pid enum — enum and table MUST stay in sync),
-                    PresetManager (16 ROM + hand-made programs),
+                    PresetManager (the 16 ROM factory programs, parsed from
+                    the embedded sysex dump — no hand-made programs),
                     PluginProcessor, PluginEditor, SysexParser, SysexWriter
 src/ui/             LookAndFeel, Controls (SectionPanel, ParameterStrip),
                     ScopeComponent, WaveformDisplay, DcaEnvelopeDisplay,
@@ -155,8 +156,10 @@ Key mechanisms:
    are not enforced.
 6. **Missing hardware performance functions**: Tone Mix, Solo, Key
    Transpose, Compare/Recall paradigm (host DAW covers most).
-7. Hand-made (non-ROM) presets in PresetManager are approximations, not
-   hardware data.
+7. **~~Hand-made presets~~ REMOVED** (2026-12-24): the 19 baseline-plugin
+   approximations (tuned for the old simplified engine, never validated,
+   misleading names) are gone; the program list is the 16 real HW factory
+   presets only.
 
 ## Recent Commits (newest first)
 
