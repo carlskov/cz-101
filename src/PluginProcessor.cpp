@@ -263,6 +263,22 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
                 setParam ("pitch_env", oldSpeed > 0 ? 72 : 0);
             }
 
+            // Wave2 alternation moved from legacy state properties to the
+            // line1_wave2/line2_wave2 choice params ("---" + 8 waves).
+            if (apvts.state.hasProperty ("line1Wave2Present") || apvts.state.hasProperty ("line2Wave2Present"))
+            {
+                const int w1 = (int) apvts.state.getProperty ("line1Wave2", 0);
+                const bool p1 = (bool) apvts.state.getProperty ("line1Wave2Present", false);
+                const int w2 = (int) apvts.state.getProperty ("line2Wave2", 0);
+                const bool p2 = (bool) apvts.state.getProperty ("line2Wave2Present", false);
+                setParam ("line1_wave2", p1 ? w1 + 1 : 0);
+                setParam ("line2_wave2", p2 ? w2 + 1 : 0);
+                apvts.state.removeProperty ("line1Wave2", nullptr);
+                apvts.state.removeProperty ("line1Wave2Present", nullptr);
+                apvts.state.removeProperty ("line2Wave2", nullptr);
+                apvts.state.removeProperty ("line2Wave2Present", nullptr);
+            }
+
             apvts.state.removeProperty ("isLoadingPreset", nullptr);
         }
 }

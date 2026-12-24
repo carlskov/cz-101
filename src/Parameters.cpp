@@ -18,8 +18,10 @@ struct ParamInfo
 constexpr ParamInfo paramInfo[] =
 {
     { pid::line1Wave,     "Line 1 Wave",    0,   7,  0 },
+    { pid::line1Wave2,    "Line 1 Wave 2",  0,   8,  0 },
     { pid::line1Window,   "Line 1 Window",  0,   7,  0 },
     { pid::line2Wave,     "Line 2 Wave",    0,   7,  1 },
+    { pid::line2Wave2,    "Line 2 Wave 2",  0,   8,  0 },
     { pid::line2Window,   "Line 2 Window",  0,   7,  0 },
     { pid::resonance,     "Resonance",      0,   1,  0 },
     { pid::oscMode,       "Osc Mode",       0,   1,  1 },
@@ -65,7 +67,9 @@ const ParamInfo& info (int id)
 
 bool isChoiceParameter (int id) noexcept
 {
-    return id == pid::line1Wave || id == pid::line2Wave || id == pid::resonance
+    return id == pid::line1Wave || id == pid::line2Wave
+        || id == pid::line1Wave2 || id == pid::line2Wave2
+        || id == pid::resonance
         || id == pid::oscMode || id == pid::vibratoWave || id == pid::pitchEnvDir
         || id == pid::line1Window || id == pid::line2Window
         || id == pid::octaveRange || id == pid::lineSelect
@@ -87,6 +91,14 @@ juce::String choiceText (int id, int value)
         {
             static const char* names[] = { "---", "RAMP", "TRI", "2ND", "1ST", "ITRI", "ITR2", "ITR3" };
             return names[juce::jlimit (0, 7, value)];
+        }
+        case pid::line1Wave2:
+        case pid::line2Wave2:
+        {
+            // "---" = no alternation; 1-8 = the second waveform (hardware
+            // WAVE FORM SECOND drives the cycle-alternation bit).
+            static const char* names[] = { "---", "SAW", "SQR", "PLS", "DBL", "S/P", "RES1", "RES2", "RES3" };
+            return names[juce::jlimit (0, 8, value)];
         }
         case pid::resonance:     return value == 0 ? "OFF" : "ON";
         case pid::oscMode:       return value == 0 ? "MATH" : "uPD933";
@@ -119,8 +131,10 @@ juce::String Parameters::paramId (int id)
     switch (id)
     {
         case pid::line1Wave:     return "line1_wave";
+        case pid::line1Wave2:    return "line1_wave2";
         case pid::line1Window:   return "line1_window";
         case pid::line2Wave:     return "line2_wave";
+        case pid::line2Wave2:    return "line2_wave2";
         case pid::line2Window:   return "line2_window";
         case pid::resonance:     return "resonance";
         case pid::oscMode:       return "osc_mode";
@@ -234,12 +248,15 @@ Patch Parameters::readPatch (const juce::AudioProcessorValueTreeState& state)
     p.line1.window  = getInt (state, pid::line1Window);
     p.line2.wave    = getInt (state, pid::line2Wave);
     p.line2.window  = getInt (state, pid::line2Window);
-    // Second waveform (cycle alternation) has no panel knob; it is persisted
-    // as state properties so loaded presets keep their dual-wave character.
-    p.line1.wave2 = (int) state.state.getProperty ("line1Wave2", p.line1.wave);
-    p.line1.wave2Present = (bool) state.state.getProperty ("line1Wave2Present", false);
-    p.line2.wave2 = (int) state.state.getProperty ("line2Wave2", p.line2.wave);
-    p.line2.wave2Present = (bool) state.state.getProperty ("line2Wave2Present", false);
+    // Second waveform + cycle alternation (hardware WAVE FORM SECOND):
+    // the choice is "---" (off) or one of the 8 waves; off keeps wave2 =
+    // the line's primary wave (sonically irrelevant when not present).
+    const int line1Wave2Ui = getInt (state, pid::line1Wave2);
+    p.line1.wave2 = line1Wave2Ui > 0 ? line1Wave2Ui - 1 : p.line1.wave;
+    p.line1.wave2Present = line1Wave2Ui > 0;
+    const int line2Wave2Ui = getInt (state, pid::line2Wave2);
+    p.line2.wave2 = line2Wave2Ui > 0 ? line2Wave2Ui - 1 : p.line2.wave;
+    p.line2.wave2Present = line2Wave2Ui > 0;
     p.resonance     = getInt (state, pid::resonance) != 0;
     p.useUpd933     = getInt (state, pid::oscMode) != 0;
     p.dcaAttack     = getInt (state, pid::dcaAttack);
@@ -393,10 +410,8 @@ void Parameters::applyPatch (juce::AudioProcessorValueTreeState& state, const Pa
     set (pid::line1Window, p.line1.window);
     set (pid::line2Wave, p.line2.wave);
     set (pid::line2Window, p.line2.window);
-    state.state.setProperty ("line1Wave2", p.line1.wave2, nullptr);
-    state.state.setProperty ("line1Wave2Present", p.line1.wave2Present, nullptr);
-    state.state.setProperty ("line2Wave2", p.line2.wave2, nullptr);
-    state.state.setProperty ("line2Wave2Present", p.line2.wave2Present, nullptr);
+    set (pid::line1Wave2, p.line1.wave2Present ? p.line1.wave2 + 1 : 0);
+    set (pid::line2Wave2, p.line2.wave2Present ? p.line2.wave2 + 1 : 0);
     set (pid::resonance, p.resonance ? 1 : 0);
     set (pid::oscMode, p.useUpd933 ? 1 : 0);
     set (pid::dcaAttack, p.dcaAttack);

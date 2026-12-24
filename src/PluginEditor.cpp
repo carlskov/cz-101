@@ -86,8 +86,8 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     dcaDisplay = std::make_unique<DcaEnvelopeDisplay> (proc);
     panelEnvelope.addAndMakeVisible (*dcaDisplay);
 
-    const std::array<int, 13> toneIds { pid::line1Wave, pid::line1Window,
-                                        pid::line2Wave, pid::line2Window,
+    const std::array<int, 15> toneIds { pid::line1Wave, pid::line1Wave2, pid::line1Window,
+                                        pid::line2Wave, pid::line2Wave2, pid::line2Window,
                                         pid::resonance, pid::oscMode,
                                         pid::dcwValue, pid::dcwAttack, pid::dcwDecay,
                                         pid::dcwSustain, pid::dcwRelease, pid::dcwEnd,

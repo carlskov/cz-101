@@ -32,12 +32,12 @@ bool patchesEqual (const Patch& a, const Patch& b)
     };
 
     return a.line1.wave == b.line1.wave
-        && a.line1.wave2 == b.line1.wave2
         && a.line1.wave2Present == b.line1.wave2Present
+        && (! a.line1.wave2Present || a.line1.wave2 == b.line1.wave2)
         && a.line1.window == b.line1.window
         && a.line2.wave == b.line2.wave
-        && a.line2.wave2 == b.line2.wave2
         && a.line2.wave2Present == b.line2.wave2Present
+        && (! a.line2.wave2Present || a.line2.wave2 == b.line2.wave2)
         && a.line2.window == b.line2.window
         && a.resonance == b.resonance
         && a.useUpd933 == b.useUpd933
@@ -231,8 +231,10 @@ struct ControlSpecEntry
 constexpr ControlSpecEntry controlSpec[] =
 {
     { cz101::pid::line1Wave,    0,   7,  0, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-2" },
+    { cz101::pid::line1Wave2,   0,   8,  0, "hw: WAVE FORM SECOND (0=off, 1-8=waves) drives cycle alternation; combination rules not enforced" },
     { cz101::pid::line1Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::line2Wave,    0,   7,  1, "uPD933: all 8 hw waveforms; mathematical mode clamps to 0-1" },
+    { cz101::pid::line2Wave2,   0,   8,  0, "hw: WAVE FORM SECOND (0=off, 1-8=waves) drives cycle alternation; combination rules not enforced" },
     { cz101::pid::line2Window,  0,   7,  0, "uPD933: 8 hw window functions; not exposed in CZ-101 sysex" },
     { cz101::pid::resonance,    0,   1,  0, "ext: hw resonance lives in waveforms 6-8" },
     { cz101::pid::oscMode,      0,   1,  1, "ext: selects mathematical approximation vs uPD933 chip model (default: uPD933)" },
@@ -496,7 +498,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         return;
 
     const auto strips = findAll<cz101::ParameterStrip> (*fx.editor);
-    CHECK (strips.size() == 37);   // 13 tone + 6 envelope + 18 mod
+    CHECK (strips.size() == 39);   // 15 tone + 6 envelope + 18 mod
 
     int stripsFullyChecked = 0;
 
@@ -547,7 +549,7 @@ TEST_CASE (every_strip_slider_sets_its_parameter_across_the_range)
         ++stripsFullyChecked;
     }
 
-    CHECK (stripsFullyChecked == 37);
+    CHECK (stripsFullyChecked == 39);
 }
 
 TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
