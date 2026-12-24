@@ -1,8 +1,9 @@
 # CZ-101 Plugin — Session Handoff
 
-> Last updated: 2026-12-24 (commit `6ce9559`)
+> Last updated: 2026-12-24 (commit `06efa34`)
 > Status: 53/53 tests green, chip-exact vs MAME, clean working tree.
-> VST3/AU/Standalone build and install on every build.
+> VST3/AU/Standalone build and install on every build. 41 parameters
+> (39 strips + chorus + output).
 
 ## Project Goal
 
@@ -49,6 +50,8 @@ Active build tree is `build-make` (Unix Makefiles); `build/` (Xcode) is stale.
 | 8-stage envelopes | Hardware-faithful Rate/Level envelopes (DCA/DCW/DCO, both lines), interactive editor in the displays (select, drag, scroll, right-click sustain, shift+click end step) |
 | ADSR fallback | Auto-activates when the user tweaks an ADSR knob (8-stage env for that target auto-disables); guard `isLoadingPreset` prevents this during loads |
 | Detune | Full hardware quad: polarity +/-, OCT 0-3, NOTE 0-11, FINE 0-60 (commit `355333e`) |
+| Wave2 alternation | Per-line WAVE 2 choice knobs ("---" + 8 waves) driving the hardware cycle-alternation bit (commit `06efa34`) |
+| Pitch env | Hardware DCO LEVEL depth (66 = +1 octave, fine/coarse split) + RATE speed knob; value text shows semitones (commit `6737a52`) |
 | PANIC button | Hard cut — instant silence, no release tail (commit `6ce9559`); MIDI CC 120 = hard cut, CC 123 = soft release |
 | Real-time param response | Held notes respond to knob changes (patch re-read every block) |
 | State persistence | Full patch state via APVTS + `env8` ValueTree node; legacy-session migrations in `setStateInformation` |
@@ -137,10 +140,10 @@ Key mechanisms:
 
 ## Known Limitations / Deviations (documented, decided)
 
-1. **Pitch env knobs** — being reworked (see Next Steps): `pitchEnv` was a
-   fixed ±24 st one-shot sweep speed; hardware is DCO env LEVEL/RATE.
-2. **Wave2 alternation has no UI knob** — persisted and parsed correctly,
-   but not editable (being fixed, see Next Steps).
+1. **~~Pitch env knobs~~ RESOLVED** (`6737a52`): hardware LEVEL/RATE
+   semantics; only the one-shot sweep shape and explicit dir switch
+   remain simplifications of the full 8-stage DCO envelope.
+2. **~~Wave2 alternation had no UI knob~~ RESOLVED** (`06efa34`).
 3. **Window functions** exist in chip data but not in CZ-101 sysex; the
    UI exposes them anyway (extension).
 4. **modLevel/noiseLevel** are continuous 0-99; hardware is on/off bits
@@ -157,6 +160,9 @@ Key mechanisms:
 
 ## Recent Commits (newest first)
 
+- `06efa34` Wave2/alternation choice knobs per line (+ legacy migration)
+- `6737a52` Pitch env knobs use hardware DCO LEVEL/RATE semantics
+- `c70cadb` HANDOFF.md rewritten to current state
 - `6ce9559` PANIC is a hard cut (Voice::kill + SynthEngine::panic + atomic flag)
 - `355333e` Detune split into hardware OCT/NOTE/FINE/polarity + session migration
 - `ba782a8` CRITICAL: factory presets lost dual-wave alternation in plugin path
@@ -167,17 +173,14 @@ Key mechanisms:
 
 ## Next Steps (priority order)
 
-1. **Pitch env semantics**: remap `pitchEnv` to hardware DCO LEVEL units
-   (66 = +1 octave) and add a RATE knob; migrate old sessions
-   (old speed value → rate, fixed 24 st depth → level 72).
-2. **Wave2/alternation knob**: one choice strip per line ("---" + 8 waves)
-   driving the persisted wave2/wave2Present fields; migrate legacy
-   state properties.
-3. User validation in Bitwig: detune controls on factory presets, PANIC
-   hard cut, live parameter response.
-4. Optional: DCO note-cap table (ROM 0x044f); hardware performance
-   functions (Tone Mix, Solo, Key Transpose).
-5. Sync `docs/REPO_STATE.md` (historical, partly outdated) or mark it
+1. User validation in Bitwig: detune controls on factory presets, PANIC
+   hard cut, pitch env semitone readout, WAVE 2 knobs on alternation
+   presets (Elec. Organ, Fantastic Piano, Synth. Bass, Synth. Strings,
+   Carillon), live parameter response.
+2. Optional: DCO note-cap table (ROM 0x044f); hardware performance
+   functions (Tone Mix, Solo, Key Transpose); enforce the hardware
+   wave-combination rules in the WAVE 2 choice lists.
+3. Sync `docs/REPO_STATE.md` (historical, partly outdated) or mark it
    clearly as archive.
 
 ## Gotchas
