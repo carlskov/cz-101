@@ -1109,3 +1109,47 @@ ordinary held-note knob response remains live. No interactive host test was perf
   full build/install, CLAP host smoke test, 93/93 direct tests, 3/3 CTest, and
   VST3 binary/signature/plist checks recorded above. Tests were not rerun for
   this commit-only turn. DAW GUI/audio validation remains pending.
+
+## Session note (Output default turn, 2027-01-01T14:12Z)
+- User reported possible clipping at default Output and asked for 10% headroom.
+  The previous default was already 80/100 (20% linear headroom). Set the new
+  default to 90/100 to match the literal requested 10% headroom. The processor
+  maps this value directly to master gain (`value / 100`), so new instances
+  default to 0.9. Saved sessions and presets retain their stored Output values.
+- Files changed: `src/Parameters.cpp`, `tests/plugin_tests.cpp`, and this
+  `docs/HANDOFF.md`. Regressions pin the audited default and the actual editor
+  slider's initial value at 90.
+- Verification run: direct `cz101_tests` passed 93/93; full
+  `cmake --build /Users/jesthuecarlskov/code/cz-101/build-make -j8` exited 0 and
+  installed VST3, AU, and CLAP. CTest passed 3/3. `cmp` confirmed all installed
+  executables match the fresh build, and strict codesign verification passed all
+  three bundles. `build-make/output-default.png` was rendered and inspected;
+  the Output slider displays 90. `git diff --check` passed.
+- Caveat: changing the previous 80 default to 90 raises default gain, so this
+  does not establish a clipping fix. Interactive DAW audio validation was not
+  run. If the intent was additional headroom rather than exactly 10%, the
+  default should be lowered instead.
+
+## Session note (Output audio regression turn, 2027-01-01T14:15Z)
+- Supersedes the 90-default experiment above. Added
+  `default_output_avoids_soft_clipping_across_factory_presets`: all 16 HW factory
+  presets, an eight-note chord at 48 kHz, attack and release, and the processor's
+  actual default Output. Peak must stay at or below the engine's 0.75 soft-clip
+  knee, so the tanh limiter is not engaged.
+- Failing-first result at default 90: 10 presets exceeded the knee; worst was
+  Brass Ens 1 at 0.949491, with 93/94 test cases passing and 10 failed checks.
+  Lowered the default to 40/100 and updated the audited default and slider
+  regression. Final worst peak is Brass Ens 1 at 0.629573; all 94/94 test cases
+  pass with zero failed checks.
+- Files changed: `src/Parameters.cpp`, `tests/plugin_tests.cpp`, and this
+  `docs/HANDOFF.md`. Saved sessions and presets retain their stored Output values.
+- Verification run: direct tests passed 94/94 (log:
+  `build-make/output-audio-tests.log`); full
+  `cmake --build /Users/jesthuecarlskov/code/cz-101/build-make -j8` exited 0 and
+  installed VST3, AU, and CLAP. CTest passed 3/3, `cmp` confirmed all installed
+  executables match the fresh build, and strict codesign verification passed all
+  three bundles. `build-make/output-default-40.png` was rendered and inspected;
+  Output displays 40. `git diff --check` passed.
+- Scope: the regression covers default settings with factory-preset chords, not
+  every user patch or chorus setting. Interactive DAW audio validation was not
+  run. No commit created.

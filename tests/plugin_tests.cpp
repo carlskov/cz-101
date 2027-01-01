@@ -211,6 +211,39 @@ double rms (const float* data, int numSamples)
 
     return std::sqrt (sum / (double) numSamples);
 }
+
+// Render an eight-note chord through attack and release at the current Output.
+float renderFactoryPresetPeak (cz101::CZ101Processor& proc, int program)
+{
+    proc.setCurrentProgram (program);
+    proc.prepareToPlay (48000.0, 512);
+
+    constexpr int notes[] = { 36, 43, 48, 52, 55, 60, 64, 67 };
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    float peak = 0.0f;
+
+    for (int block = 0; block < 188; ++block)
+    {
+        buffer.clear();
+        midi.clear();
+
+        if (block == 0)
+            for (const int note : notes)
+                midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.9f), 0);
+        else if (block == 94)
+            for (const int note : notes)
+                midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+
+        proc.processBlock (buffer, midi);
+
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+                peak = std::max (peak, std::abs (buffer.getSample (channel, sample)));
+    }
+
+    return peak;
+}
 } // namespace
 
 // ---- Parameter layout --------------------------------------------------------
@@ -332,7 +365,7 @@ constexpr ControlSpecEntry controlSpec[] =
     { cz101::pid::portamentoTime, 0, 99,  0, "hw: PORTAMENTO TIME = 0-99" },
     { cz101::pid::portamentoOn, 0,   1,  0, "hw: PORTAMENTO on/off (MIDI CC 65)" },
     { cz101::pid::chorus,       0,  99, 40, "ext: no chorus on the CZ-101" },
-    { cz101::pid::outputLevel,  0, 100, 80, "ext: hw volume is a physical knob, not patch data" },
+    { cz101::pid::outputLevel,  0, 100, 40, "ext: hw volume is a physical knob, not patch data" },
 };
 } // namespace
 
@@ -1879,6 +1912,9 @@ TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
         const int min = cz101::Parameters::minValue (id);
         const int max = cz101::Parameters::maxValue (id);
 
+        if (id == cz101::pid::outputLevel)
+            CHECK (slider->getValue() == 40.0);
+
         // Moving the slider updates the parameter (host-visible).
         slider->setValue ((double) (min + 1), juce::sendNotificationSync);
         CHECK (cz101::Parameters::getInt (fx.processor.parameters(), id) == min + 1);
@@ -1890,6 +1926,38 @@ TEST_CASE (chorus_and_output_sliders_track_their_parameter_both_ways)
         param->setValueNotifyingHost (param->convertTo0to1 ((float) (min + 5)));
         CHECK (slider->getValue() == (double) (min + 5));
     }
+}
+
+TEST_CASE (default_output_avoids_soft_clipping_across_factory_presets)
+{
+    // SynthEngine's softClip() is linear through this knee; above it tanh engages.
+    constexpr float softClipKnee = 0.75f;
+    const auto& programs = cz101::PresetManager::factoryPrograms();
+    float worstPeak = 0.0f;
+    const char* worstPreset = "";
+
+    for (size_t i = 0; i < programs.size(); ++i)
+    {
+        cz101::CZ101Processor proc;
+        CHECK (cz101::Parameters::getInt (apvts (proc), cz101::pid::outputLevel)
+               == cz101::Parameters::defaultValue (cz101::pid::outputLevel));
+
+        const float peak = renderFactoryPresetPeak (proc, (int) i);
+
+        if (peak > worstPeak)
+        {
+            worstPeak = peak;
+            worstPreset = programs[i].name;
+        }
+
+        if (peak > softClipKnee)
+            std::printf ("  soft clipping: %s peak=%.6f\n", programs[i].name, peak);
+
+        CHECK (peak <= softClipKnee);
+    }
+
+    std::printf ("  worst default-output peak: %s %.6f (soft-clip knee %.2f)\n",
+                 worstPreset, worstPeak, softClipKnee);
 }
 
 TEST_CASE (output_parameter_drives_the_engine_gain)

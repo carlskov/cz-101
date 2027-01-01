@@ -57,7 +57,7 @@ constexpr ParamInfo paramInfo[] =
     { pid::portamentoTime, "Portamento",    0,  99,  0 },
     { pid::portamentoOn,  "Porta On/Off",   0,   1,  0 },
     { pid::chorus,        "Chorus",         0,  99, 40 },
-    { pid::outputLevel,   "Output",         0, 100, 80 },
+    { pid::outputLevel,   "Output",         0, 100, 40 },
 };
 
 const ParamInfo& info (int id)
