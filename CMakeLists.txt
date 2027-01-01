@@ -13,6 +13,16 @@ endif()
 
 add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
 
+# JUCE does not provide a CLAP wrapper. Fetch the maintained JUCE adapter with
+# its CLAP headers so the same processor and editor can build as a CLAP plugin.
+include(FetchContent)
+FetchContent_Declare(
+    clap_juce_extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG b37119e4ddf7da3cc386370ae51831c6b37c0333
+    GIT_SUBMODULES_RECURSE TRUE)
+FetchContent_MakeAvailable(clap_juce_extensions)
+
 # ---------------------------------------------------------------------------
 # Synthesis engine: plain C++, no JUCE. Unit tested and rendered offline.
 # ---------------------------------------------------------------------------
@@ -72,6 +82,22 @@ juce_add_plugin(CZ101
 target_sources(CZ101 PRIVATE src/PluginEntry.cpp)
 target_link_libraries(CZ101 PRIVATE cz101_shared)
 juce_generate_juce_header(CZ101)
+
+clap_juce_extensions_plugin(
+    TARGET CZ101
+    CLAP_ID "com.cz101audio.cz101.clap"
+    CLAP_FEATURES instrument synthesizer
+    CLAP_USE_JUCE_PARAMETER_RANGES ALL)
+
+if(APPLE)
+    # The adapter copies resources and installs before CMake's final signature.
+    add_custom_command(TARGET CZ101_CLAP POST_BUILD
+        COMMAND /usr/bin/codesign --force --sign - "$<TARGET_FILE_DIR:CZ101_CLAP>/../.."
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$ENV{HOME}/Library/Audio/Plug-Ins/CLAP"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:CZ101_CLAP>/../.." "$ENV{HOME}/Library/Audio/Plug-Ins/CLAP/CZ101.clap"
+        COMMENT "Sign and install CLAP bundle after adding resources"
+        VERBATIM)
+endif()
 
 # Offline engine smoke test / demo renderer (no JUCE needed).
 add_executable(cz101_render tools/render.cpp)

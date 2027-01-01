@@ -1050,3 +1050,62 @@ ordinary held-note knob response remains live. No interactive host test was perf
 - Conclusion reported to user: changes are too intertwined for clean
   per-theme commits without `git add -p` hunk staging; recommended 1-3
   area commits instead. No commit performed.
+
+## Session note (commit turn)
+- User chose single-commit option. Committed entire working tree as
+  `2b539a1` "Preset library, 8-stage editor, waveform inspector, DSP fixes,
+  MAME workflow" (41 files, +7295/-1123), including all previously untracked
+  files (AGENTS.md, docs/COMMERCIAL.md, docs/UI_DIRECTION.md,
+  src/ui/Envelope8Editor.*, tools/mame/). No code changes made in this turn;
+  no rebuild, install, or test run — commit only. Tests were last reported
+  green (93/93) in the pre-commit HANDOFF state. This HANDOFF.md update is
+  intentionally left uncommitted per the every-turn update rule.
+
+## Session note (CLAP build turn, 2027-01-01T14:00Z)
+- User requested a CLAP version. Added `CZ101_CLAP` using the pinned
+  `free-audio/clap-juce-extensions` FetchContent dependency and its CLAP
+  headers. Reuses the existing `CZ101` processor/editor; CLAP ID is
+  `com.cz101audio.cz101.clap`, features are `instrument synthesizer`, and
+  `CLAP_USE_JUCE_PARAMETER_RANGES ALL` preserves all 41 native parameter ranges.
+  No DSP or UI source changed.
+- Added macOS post-build ad-hoc re-signing and reinstall after the adapter copies
+  bundle resources. This fixes the initial strict-signature failure and ensures
+  the installed CLAP matches the signed build bundle.
+- Files changed: `CMakeLists.txt`, `README.md`, and this `docs/HANDOFF.md`.
+  Existing uncommitted HANDOFF notes above were preserved; no commit created.
+- Verification run: CMake configure and full
+  `cmake --build /Users/jesthuecarlskov/code/cz-101/build-make -j8` exited 0.
+  Full build installed VST3, AU, and CLAP. `cmp` confirmed all three installed
+  executables match the fresh build; strict `codesign --verify` passed all three
+  installed bundles. CLAP Info.plist lint and `_clap_entry` symbol checks passed.
+  A minimal external CLAP host loaded the installed bundle, reported one plugin
+  (`com.cz101audio.cz101.clap`, `CZ101`) and 41 parameters, and passed
+  init/activate/deactivate/destroy. `ctest --test-dir build-make
+  --output-on-failure` passed 3/3 (including the diagnostic MAME target), direct
+  `build-make/tests/cz101_tests` passed 93/93, and `git diff --check` passed.
+- Not run: interactive Bitwig/DAW GUI and audio audition; no full CLAP validator
+  was installed. Next step: load the installed CLAP in a DAW and verify MIDI,
+  editor, presets, and audible output there.
+
+## Session note (VST3 install turn, 2027-01-01T14:05Z)
+- User asked to install VST3 after CLAP succeeded. The first full build was up to
+  date and did not rerun its install step, so the generated build-tree VST3
+  bundle was removed and the full `cmake --build
+  /Users/jesthuecarlskov/code/cz-101/build-make -j8` was rerun. It relinked and
+  installed `~/Library/Audio/Plug-Ins/VST3/CZ101.vst3` successfully.
+- Files changed: this `docs/HANDOFF.md` only. No source changes and no commit.
+- Verification run: installed VST3 executable matches the fresh build with
+  `cmp`; strict `codesign --verify` and `plutil -lint` passed; `git diff --check`
+  passed. Tests were not rerun this turn; no source changed after the previous
+  93/93 direct-test and 3/3 CTest runs. Next step: load the installed VST3 in a
+  DAW; interactive VST3 GUI/audio validation was not run.
+
+## Session note (commit turn, 2027-01-01T14:08Z)
+- User asked to commit after CLAP and VST3 installs succeeded. Committing the
+  current three-file change set (`CMakeLists.txt`, `README.md`, and this
+  HANDOFF) with message `Add CLAP plugin support`; the pre-existing uncommitted
+  commit-turn handoff note is included rather than discarded.
+- No source changes were made during this commit turn. Verification remains the
+  full build/install, CLAP host smoke test, 93/93 direct tests, 3/3 CTest, and
+  VST3 binary/signature/plist checks recorded above. Tests were not rerun for
+  this commit-only turn. DAW GUI/audio validation remains pending.

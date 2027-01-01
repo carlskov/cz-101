@@ -1,10 +1,10 @@
-# CZ-101 — a Casio CZ-101 clone as a VST3/AU plugin
+# CZ-101 — a Casio CZ-101 clone as a VST3/AU/CLAP plugin
 
 A phase-distortion synthesiser modelled on the Casio CZ-101: eight voices, two
 oscillator lines, 8-stage Rate/Level envelopes and a default uPD933 chip model.
 Mathematical oscillator mode and stereo chorus are optional plugin extensions.
-Built with JUCE 9 and CMake; ships as **VST3**, **AU** and a **Standalone** app
-on macOS.
+Built with JUCE 9 and CMake; ships as **VST3**, **AU**, **CLAP** and a
+**Standalone** app on macOS.
 
 **Current architecture, validation results and known deviations:**
 see [`docs/HANDOFF.md`](docs/HANDOFF.md).
@@ -239,9 +239,15 @@ cmake --build build-make -j8
 failures; do not treat its exit status as a test gate.
 
 The active CMake configuration sets `COPY_PLUGIN_AFTER_BUILD=TRUE`, so the full
-build installs the VST3 to `~/Library/Audio/Plug-Ins/VST3` and the AU to
-`~/Library/Audio/Plug-Ins/Components`. Targeted tool, test, and screenshot builds
-do not install. The `build/` Xcode tree is stale; use `build-make/`.
+build installs the VST3 to `~/Library/Audio/Plug-Ins/VST3`, the AU to
+`~/Library/Audio/Plug-Ins/Components`, and CLAP to
+`~/Library/Audio/Plug-Ins/CLAP/CZ101.clap`. The CLAP target is `CZ101_CLAP`;
+its bundle is built at `build-make/CZ101_artefacts/Release/CLAP/CZ101.clap`.
+CMake fetches the pinned `free-audio/clap-juce-extensions` adapter and its CLAP
+headers on first configure, so network access is required then. The CLAP exposes
+all 41 JUCE parameters with their native ranges. Targeted tool, test, and
+screenshot builds do not install. The `build/` Xcode tree is stale; use
+`build-make/`.
 
 ## MAME factory-preset comparison
 
