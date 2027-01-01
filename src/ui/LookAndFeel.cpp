@@ -52,16 +52,16 @@ void CzLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butto
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
 
-    // CZ-101 style: red buttons. Active/toggled = bright red, idle = darker red.
+    // CZ-101 style: blue buttons. Active/toggled = bright blue, idle = darker blue.
     juce::Colour base;
     if (button.getToggleState())
-        base = colours::accent.brighter (0.15f);       // active: bright red
+        base = colours::accent.brighter (0.15f);       // active: bright blue
     else if (isDown)
         base = backgroundColour.darker (0.2f);          // pressed: darker
     else if (isHighlighted)
         base = backgroundColour.brighter (0.12f);       // hover: slightly brighter
     else
-        base = backgroundColour;                         // idle: standard red
+        base = backgroundColour;                         // idle: standard blue
 
     g.setColour (base);
     g.fillRoundedRectangle (bounds, 3.0f);
@@ -78,7 +78,7 @@ void CzLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& but
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
 
-    // Red button: bright red when active, standard red when idle
+    // Blue button: bright blue when active, standard blue when idle
     const auto face = button.getToggleState()
                         ? colours::accent.brighter (0.15f)
                         : colours::buttonFace.brighter (isHighlighted && ! isDown ? 0.12f : 0.0f);
@@ -88,7 +88,7 @@ void CzLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& but
     g.setColour (colours::panelDark);
     g.drawRoundedRectangle (bounds, 2.5f, 1.0f);
 
-    // White text on red buttons (like the CZ-101)
+    // White text on blue buttons (like the CZ-101)
     g.setColour (juce::Colour (0xfff4f4f4));
     g.setFont (printedFont (juce::jmin (12.0f, bounds.getHeight() * 0.55f), true));
     g.drawText (button.getButtonText(), bounds, juce::Justification::centred, false);

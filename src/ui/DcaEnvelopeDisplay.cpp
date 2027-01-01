@@ -16,6 +16,13 @@ DcaEnvelopeDisplay::DcaEnvelopeDisplay (CZ101Processor& processor)
     startTimerHz (15);
 }
 
+Envelope8Renderer::Options DcaEnvelopeDisplay::renderOptions() const noexcept
+{
+    const double sampleRate = proc.getSampleRate();
+    return Envelope8Renderer::Options (proc.getEngineStatus().lastNote, false,
+                                       sampleRate > 0.0 ? sampleRate : 40000.0);
+}
+
 void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
 {
     const Patch patch = Parameters::readPatch (proc.parameters());
@@ -28,7 +35,7 @@ void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isRightButtonDown())
     {
         // Right-click: toggle sustain point at the clicked step.
-        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8, renderOptions());
         if (step >= 0)
         {
             auto env8 = proc.parameters().state.getChildWithName ("env8");
@@ -49,7 +56,7 @@ void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isShiftDown())
     {
         // Shift+click: set end step to the clicked step.
-        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+        const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8, renderOptions());
         if (step >= 0)
         {
             auto env8 = proc.parameters().state.getChildWithName ("env8");
@@ -74,7 +81,7 @@ void DcaEnvelopeDisplay::mouseDown (const juce::MouseEvent& e)
     }
 
     // Left-click: select step and begin drag.
-    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8, renderOptions());
     if (step >= 0)
     {
         selectedStep = step;
@@ -132,7 +139,7 @@ void DcaEnvelopeDisplay::mouseWheelMove (const juce::MouseEvent& e,
     auto area = getLocalBounds().reduced (6);
     area.removeFromTop (12);
 
-    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8);
+    const int step = Envelope8Renderer::hitTest (e.position, area, patch.dcaEnv8, renderOptions());
     if (step < 0)
         return;
 
@@ -166,10 +173,14 @@ void DcaEnvelopeDisplay::timerCallback()
     if (env8Active)
     {
         env8Hash = patch.dcaEnv8.endStep * 31 + patch.dcaEnv8.sustainStep * 17
+                 + patch.dcaEnv8.keyFollowScale * 11
+                 + proc.getEngineStatus().lastNote
+                 + (int) proc.getSampleRate()
                  + (patch.dcaEnv8.enabled ? 1 : 0);
         for (int i = 0; i < 8; ++i)
             env8Hash = env8Hash * 31 + patch.dcaEnv8.steps[i].rate * 7
-                     + patch.dcaEnv8.steps[i].level * 13;
+                     + patch.dcaEnv8.steps[i].level * 13
+                     + (patch.dcaEnv8.steps[i].directionDown ? 1 : 0);
     }
 
     if (patch.dcaAttack != lastAttack
@@ -255,14 +266,15 @@ void DcaEnvelopeDisplay::paint (juce::Graphics& g)
     {
         // Render the actual 8-stage Rate/Level envelope with selection highlight.
         Envelope8Renderer::draw (g, area, patch.dcaEnv8,
-                                 colours::lcdText.withMultipliedAlpha (0.8f),
-                                 colours::lcdText.withMultipliedAlpha (0.15f),
-                                 colours::accent, selectedStep);
+                                 colours::lcdTrace.withMultipliedAlpha (0.8f),
+                                 colours::lcdTrace.withMultipliedAlpha (0.15f),
+                                 colours::accent, selectedStep, renderOptions());
 
-        g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
+        g.setColour (colours::lcdText.withMultipliedAlpha (colours::lcdSecondaryInkAlpha));
         g.setFont (printedFont (8.0f, true));
 
-        juce::String labelText = "DCA " + Envelope8Renderer::label (patch.dcaEnv8);
+        juce::String labelText = "DCA " + Envelope8Renderer::label (patch.dcaEnv8,
+                                                                    renderOptions());
         if (selectedStep >= 0 && selectedStep < 8)
         {
             labelText += "  [" + juce::String (selectedStep + 1) + ": R"
@@ -295,14 +307,14 @@ void DcaEnvelopeDisplay::paint (juce::Graphics& g)
             fillPath.lineTo ((float) area.getRight(), (float) area.getBottom());
             fillPath.lineTo ((float) area.getX(), (float) area.getBottom());
             fillPath.closeSubPath();
-            g.setColour (colours::lcdText.withMultipliedAlpha (0.15f));
+            g.setColour (colours::lcdTrace.withMultipliedAlpha (0.15f));
             g.fillPath (fillPath);
 
-            g.setColour (colours::lcdText.withMultipliedAlpha (0.8f));
+            g.setColour (colours::lcdTrace.withMultipliedAlpha (0.8f));
             g.strokePath (path, juce::PathStrokeType (1.2f));
         }
 
-        g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
+        g.setColour (colours::lcdText.withMultipliedAlpha (colours::lcdSecondaryInkAlpha));
         g.setFont (printedFont (8.0f, true));
         g.drawText ("DCA  A" + juce::String (patch.dcaAttack)
                   + " D" + juce::String (patch.dcaDecay)

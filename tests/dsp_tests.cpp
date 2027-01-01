@@ -538,6 +538,46 @@ TEST_CASE (engine_output_is_deterministic)
     CHECK (run() == run());
 }
 
+TEST_CASE (engine_upd933_noise_slider_scales_pitch_modulation_depth)
+{
+    const auto render = [] (int level, int lineSelect = 3)
+    {
+        cz101::SynthEngine engine;
+        engine.prepare (sr);
+        cz101::Patch p;
+        p.useUpd933 = true;
+        p.lineSelect = lineSelect;
+        p.noiseLevel = level;
+        p.line1Mod = level > 0 ? 0x18 : 0;  // Parameters::readPatch derives these bits
+        p.line1.wave = 0;
+        p.line2.wave = 0;
+        p.dcaAttack = 99; p.dcaDecay = 99; p.dcaSustain = 99; p.dcaRelease = 99;
+        engine.setPatch (p);
+        engine.setMasterLevel (1.0f);
+        engine.setChorusAmount (0.0f);
+        engine.setRawMode (true);
+        engine.noteOn (60, 1.0f);
+
+        std::vector<float> out (24000);
+        float right = 0.0f;
+        for (auto& sample : out)
+            engine.renderSample (sample, right);
+        return out;
+    };
+
+    const auto off = render (0);
+    const auto low = render (1);
+    const auto mid = render (50);
+    const auto high = render (99);
+
+    CHECK (rms (off) > 0.001);
+    CHECK (low != off);
+    CHECK (mid != low);
+    CHECK (high != mid);
+    CHECK (render (50) == mid);
+    CHECK (render (0, 0) == render (99, 0));  // single-line routing remains unmodulated
+}
+
 // ---- Patch math ------------------------------------------------------------
 
 TEST_CASE (pitchmath_helpers)
@@ -578,8 +618,7 @@ TEST_CASE (sysex_parser_decodes_factory_preset)
     // We verify the parser produces valid Patch data with expected characteristics.
     cz101::Patch patch;
 
-    // The first factory preset (Polygon) should parse successfully.
-    // We test with a minimal valid sysex header + data + footer.
+    // A minimal valid sysex container should parse successfully.
     // Format: F0 44 00 00 70 20 60 <256 nibbles> F7
     std::vector<uint8_t> syxData(264, 0);
     syxData[0] = 0xF0;
@@ -815,7 +854,7 @@ TEST_CASE (rom_presets_have_8stage_envelopes_enabled)
     int romPresetCount = 0;
     for (const auto& prog : programs)
     {
-        if (prog.category == "HW FACTORY")
+        if (juce::String (prog.bank) == "HW Factory" && prog.tags.contains ("ROM"))
         {
             ++romPresetCount;
             CHECK (prog.patch.use8StageEnvelopes);
@@ -835,4 +874,201 @@ TEST_CASE (rom_presets_have_8stage_envelopes_enabled)
     }
 
     CHECK (romPresetCount == 16);
+}
+
+namespace
+{
+cz101::Patch levelTestPatch (int sustain = 99)
+{
+    cz101::Patch p;
+    p.use8StageEnvelopes = false;
+    p.useUpd933 = true;
+    p.lineSelect = 0;
+    p.line1.wave = 0;
+    p.dcaAttack = 99;
+    p.dcaDecay = 99;
+    p.dcaSustain = sustain;
+    p.dcaRelease = 0;
+    p.dcwValue = 0;
+    p.dcwEnd = 0;
+    p.dcwAttack = 99;
+    p.dcwDecay = 99;
+    p.dcwSustain = 0;
+    p.vibrato = 0;
+    p.modLevel = 0;
+    p.noiseLevel = 0;
+    return p;
+}
+
+void configureLevelTestEngine (cz101::SynthEngine& engine, int sustain = 99)
+{
+    engine.prepare (sr);
+    engine.setPatch (levelTestPatch (sustain));
+    engine.setMasterLevel (0.5f);
+    engine.setChorusAmount (0.0f);
+}
+
+std::vector<float> renderLevelWindow (cz101::SynthEngine& engine, int samples)
+{
+    std::vector<float> out ((size_t) samples);
+    float right = 0.0f;
+    for (auto& sample : out)
+        engine.renderSample (sample, right);
+    return out;
+}
+}
+
+TEST_CASE (engine_note_off_releases_adsr_when_env8_master_is_on_but_dca_disabled)
+{
+    cz101::SynthEngine engine;
+    engine.prepare (sr);
+    cz101::Patch p;
+    p.use8StageEnvelopes = true;
+    p.dcaEnv8.enabled = false;
+    p.lineSelect = 0;
+    p.dcaAttack = 99;
+    p.dcaDecay = 99;
+    p.dcaSustain = 99;
+    p.dcaRelease = 99;
+    engine.setPatch (p);
+    engine.setRawMode (true);
+    engine.noteOn (60, 1.0f);
+
+    (void) renderLevelWindow (engine, 24000);
+    CHECK (engine.getStatus().activeVoices == 1);
+
+    engine.noteOff (60);
+    (void) renderLevelWindow (engine, 48000);
+
+    CHECK (engine.getStatus().activeVoices == 0);
+    CHECK (engine.getStatus().heldNotes == 0);
+}
+
+TEST_CASE (engine_mixed_envelope_flags_start_the_paths_that_render_uses)
+{
+    const auto renderVoice = [] (cz101::Voice& voice, int samples)
+    {
+        for (int i = 0; i < samples; ++i)
+        {
+            float out = 0.0f;
+            voice.renderInto (out, 0.0f);
+        }
+    };
+
+    // DCA uses env8 while DCW falls back to its slow ADSR attack.
+    cz101::Voice adsrDcw;
+    adsrDcw.prepare (sr);
+    cz101::Patch p;
+    p.use8StageEnvelopes = true;
+    p.lineSelect = 0;
+    p.dcaEnv8.enabled = true;
+    p.dcaEnv8.endStep = 1;
+    p.dcaEnv8.sustainStep = 0;
+    p.dcaEnv8.steps[0].rate = 99;
+    p.dcaEnv8.steps[0].level = 99;
+    p.dcaEnv8.steps[1].rate = 0;
+    p.dcaEnv8.steps[1].level = 0;
+    p.dcwEnv8.enabled = false;
+    p.dcwValue = 0;
+    p.dcwEnd = 99;
+    p.dcwAttack = 0;
+    p.dcwDecay = 99;
+    p.dcwSustain = 99;
+    adsrDcw.setPatch (p);
+    adsrDcw.start (60, 1.0f, 1);
+    renderVoice (adsrDcw, 24000);
+    CHECK (adsrDcw.getDcwValue() > 1.0f);
+
+    // DCA uses ADSR while DCW uses its env8 sustain level.
+    cz101::Voice env8Dcw;
+    env8Dcw.prepare (sr);
+    cz101::Patch q;
+    q.use8StageEnvelopes = true;
+    q.lineSelect = 0;
+    q.dcaEnv8.enabled = false;
+    q.dcaAttack = 99;
+    q.dcaDecay = 99;
+    q.dcaSustain = 99;
+    q.dcwEnv8.enabled = true;
+    q.dcwEnv8.endStep = 1;
+    q.dcwEnv8.sustainStep = 0;
+    q.dcwEnv8.steps[0].rate = 99;
+    q.dcwEnv8.steps[0].level = 50;
+    q.dcwEnv8.steps[1].rate = 0;
+    q.dcwEnv8.steps[1].level = 0;
+    env8Dcw.setPatch (q);
+    env8Dcw.start (60, 1.0f, 1);
+    renderVoice (env8Dcw, 2400);
+    CHECK (env8Dcw.getDcwValue() > 10.0f);
+}
+
+TEST_CASE (engine_release_tails_do_not_change_a_new_notes_steady_level)
+{
+    cz101::SynthEngine fresh;
+    configureLevelTestEngine (fresh);
+    fresh.noteOn (60, 1.0f);
+    (void) renderLevelWindow (fresh, 4800);
+    const double reference = rms (renderLevelWindow (fresh, 4800));
+    CHECK (reference > 0.0001);
+
+    cz101::SynthEngine history;
+    configureLevelTestEngine (history, 1);  // quiet old tails, still active
+    const int notes[] = { 48, 50, 52, 55, 57, 60, 62, 64 };
+    for (const int note : notes)
+        history.noteOn (note, 1.0f);
+    (void) renderLevelWindow (history, 4800);
+    for (const int note : notes)
+        history.noteOff (note);
+    (void) renderLevelWindow (history, 240);
+
+    history.setPatch (levelTestPatch (99)); // only the new note is full-level
+    history.noteOn (60, 1.0f);
+    (void) renderLevelWindow (history, 4800);
+    const double afterReleaseHistory = rms (renderLevelWindow (history, 4800));
+
+    std::printf ("  level reference %.6f, after release history %.6f\n",
+                 reference, afterReleaseHistory);
+    CHECK_NEAR (afterReleaseHistory, reference, reference * 0.05);
+}
+
+TEST_CASE (engine_silent_gap_does_not_fade_the_next_note)
+{
+    const auto attackAfterGap = [] (int gapSamples)
+    {
+        cz101::SynthEngine engine;
+        configureLevelTestEngine (engine);
+        engine.noteOn (60, 1.0f);
+        (void) renderLevelWindow (engine, 4800);
+        engine.panic();
+        (void) renderLevelWindow (engine, gapSamples);
+        engine.noteOn (60, 1.0f);
+        return rms (renderLevelWindow (engine, 256));
+    };
+
+    const double noGap = attackAfterGap (0);
+    const double withGap = attackAfterGap (4800);
+    std::printf ("  attack without gap %.6f, with gap %.6f\n", noGap, withGap);
+    CHECK (noGap > 0.0001);
+    CHECK_NEAR (withGap, noGap, noGap * 0.01);
+}
+
+TEST_CASE (engine_held_polyphony_keeps_gain_compensation)
+{
+    const auto unisonLevel = [] (int voices)
+    {
+        cz101::SynthEngine engine;
+        configureLevelTestEngine (engine);
+        for (int i = 0; i < voices; ++i)
+            engine.noteOn (60, 1.0f);
+        (void) renderLevelWindow (engine, 4800);
+        return rms (renderLevelWindow (engine, 4800));
+    };
+
+    const double single = unisonLevel (1);
+    const double eight = unisonLevel (8);
+    std::printf ("  unison level: one %.6f, eight %.6f\n", single, eight);
+    CHECK (single > 0.0001);
+    CHECK (eight > single * 1.2);  // eight coherent voices still add level
+    CHECK (eight < single * 3.0);  // but not the uncompensated 8x sum
+    CHECK (unisonLevel (8) == eight);
 }

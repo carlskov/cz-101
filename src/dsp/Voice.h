@@ -21,7 +21,8 @@ namespace cz101
       line1 = saw + line2 = saw    -> saw-sine (very bright, the famous one)
       line1 = saw + line2 = square -> square-sine / separate lines
       resonance on                 -> resonant (C-shaped) line from line 1
-    Ring modulation multiplies the two lines, noise is added afterwards.
+    Ring modulation multiplies the two lines. Mathematical mode adds noise
+    afterwards; uPD933 mode uses it as a pitch-modulation source.
 */
 class Voice
 {
@@ -49,25 +50,26 @@ public:
 
     bool isActive() const noexcept
     {
-        if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
-        {
-            // DCA governs voice lifetime on the hardware.
-            if (dca8.isActive()) return true;
-            if (patch.dcaEnv8Line2.enabled && dca8Line2.isActive()) return true;
-            return false;
-        }
-        return dca.getStage() != EnvelopeGenerator::Stage::Idle;
+        // DCA governs voice lifetime. Each line uses the same path selection
+        // as start() and renderInto(), including mixed ADSR/env8 patches.
+        const bool line1Active = patch.use8StageEnvelopes && patch.dcaEnv8.enabled
+            ? dca8.isActive()
+            : dca.getStage() != EnvelopeGenerator::Stage::Idle;
+        if (line1Active) return true;
+
+        return patch.use8StageEnvelopes && patch.dcaEnv8Line2.enabled
+            && dca8Line2.isActive();
     }
 
     bool isReleasing() const noexcept
     {
-        if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
-        {
-            if (dca8.isReleasing()) return true;
-            if (patch.dcaEnv8Line2.enabled && dca8Line2.isReleasing()) return true;
-            return false;
-        }
-        return dca.isReleasing();
+        const bool line1Releasing = patch.use8StageEnvelopes && patch.dcaEnv8.enabled
+            ? dca8.isReleasing()
+            : dca.isReleasing();
+        if (line1Releasing) return true;
+
+        return patch.use8StageEnvelopes && patch.dcaEnv8Line2.enabled
+            && dca8Line2.isReleasing();
     }
     bool isHeld() const noexcept { return held; }
     int getNote() const noexcept { return note; }

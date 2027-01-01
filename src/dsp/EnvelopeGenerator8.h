@@ -3,8 +3,10 @@
 #include "Patch.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace cz101
 {
@@ -53,6 +55,45 @@ public:
         float rate  = 0.0f;   // UI 0-99
         float level = 0.0f;   // UI 0-99
         bool directionDown = false;
+    };
+
+    /** One finite segment in the same fixed-point domain as process().
+        startLevel/targetLevel are normalized for display after firmware
+        quantization, key follow, resonance, and END overrides. */
+    struct TimingSegment
+    {
+        int stepIndex = 0;
+        double startFixed = 0.0;
+        double targetFixed = 0.0;
+        double startLevel = 0.0;
+        double targetLevel = 0.0;
+        double phaseStartMs = 0.0;
+        double durationMs = 0.0;
+        double ratePerSample = 0.0;
+        int storedRate = 0;
+        int storedLevel = 0;
+        bool directionDown = false;
+        bool sustainHold = false;
+        bool endOverride = false;
+    };
+
+    /** Note-on stops at an effective sustain before END. Release contains the
+        steps that play only after note-off. Without such a sustain, note-on
+        contains the complete path through END and release is empty. */
+    struct Timing
+    {
+        std::array<TimingSegment, 8> noteOnSegments {};
+        std::array<TimingSegment, 8> releaseSegments {};
+        int noteOnCount = 0;
+        int releaseCount = 0;
+        int markedSustainStep = -1;
+        int sustainStep = -1;       // effective indefinite hold; always before END
+        int keyFollowOffset = 0;
+        double noteOnMs = 0.0;
+        double releaseMs = 0.0;
+        bool earlyReleaseJumpsToEnd = false;
+
+        double totalMs() const noexcept { return noteOnMs + releaseMs; }
     };
 
     void setKind (Kind k) noexcept { kind = k; }
@@ -221,19 +262,7 @@ public:
         UI->stored conversion and the kind's target shift. */
     static double fixedTarget (Kind kind, float uiLevel) noexcept
     {
-        const int level7 = storedLevel (kind, uiLevel);
-        switch (kind)
-        {
-            case Kind::DCA: return (double) level7 * 262144.0;   // << 18
-            case Kind::DCW: return (double) level7 * 524288.0;   // << 19
-            case Kind::DCO:
-            {
-                double t = (double) (level7 & 0x3F) * 65536.0;    // << 16
-                if ((level7 & 0x40) != 0) t *= 32.0;              // coarse << 21
-                return t;
-            }
-        }
-        return 0.0;
+        return targetForStoredLevel (kind, storedLevel (kind, uiLevel));
     }
 
     /** UI-domain rate -> hardware per-40kHz-sample increment (env_rate of the
@@ -243,11 +272,234 @@ public:
         return envRate (storedRate (kind, uiRate));
     }
 
+    /** Convert a chip rate and fixed-point level movement to real time.
+        Rate is a slope, so distance and direction are required. This mirrors
+        process() exactly: wrong-direction and zero-distance/non-held arrivals
+        take one output sample; an already-held target takes zero samples. */
+    static double rateToMs (double currentFixed, double targetFixed,
+                            double ratePer40kSample, bool directionDown,
+                            bool sustainHold, double sampleRate = 40000.0) noexcept
+    {
+        const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+        const double oneSampleMs = 1000.0 / sr;
+        if (currentFixed == targetFixed && sustainHold)
+            return 0.0;
+
+        const double distance = directionDown ? currentFixed - targetFixed
+                                              : targetFixed - currentFixed;
+        if (distance <= 0.0)
+            return oneSampleMs;
+
+        const double increment = ratePer40kSample * (40000.0 / sr);
+        if (std::isnan (distance) || std::isnan (increment) || increment <= 0.0
+            || std::isinf (distance))
+            return std::numeric_limits<double>::infinity();
+        if (std::isinf (increment))
+            return oneSampleMs;
+
+        const double samples = std::max (1.0, std::ceil (distance / increment));
+        return samples * oneSampleMs;
+    }
+
+    /** Build the finite note-on and post-sustain release timelines used by the
+        UI. Both this function and writeStep() resolve targets/rates through
+        resolveStep(), so visualization cannot drift from DSP behavior. */
+    static Timing computeTiming (const Patch::Envelope8Data& env,
+                                 int midiNote = 60, bool resonanceWave = false,
+                                 double sampleRate = 40000.0) noexcept
+    {
+        Timing timing;
+        const auto kind = env.kind == 1 ? Kind::DCW
+                        : env.kind == 2 ? Kind::DCO
+                        :                 Kind::DCA;
+        const int end = std::clamp (env.endStep, 0, 7);
+        timing.markedSustainStep = (env.sustainStep >= 0 && env.sustainStep <= end)
+                                 ? env.sustainStep : -1;
+        timing.sustainStep = (timing.markedSustainStep >= 0
+                              && timing.markedSustainStep < end)
+                           ? timing.markedSustainStep : -1;
+        timing.earlyReleaseJumpsToEnd = end > 0;
+        timing.keyFollowOffset = pitchmath::keyFollowOffset (
+            midiNote, std::max (env.keyFollowScale, 0));
+
+        const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+        double current = 0.0;
+        double currentLevel = 0.0;
+        double elapsed = 0.0;
+
+        const auto runSegment = [&] (bool release, int index, double& elapsedMs)
+        {
+            Step step;
+            step.rate = (float) env.steps[(size_t) index].rate;
+            step.level = (float) env.steps[(size_t) index].level;
+            step.directionDown = env.steps[(size_t) index].directionDown;
+
+            const bool isEnd = index == end;
+            const auto resolved = resolveStep (kind, step, isEnd, timing.keyFollowOffset,
+                                               resonanceWave, false);
+            TimingSegment segment;
+            segment.stepIndex = index;
+            segment.startFixed = current;
+            segment.targetFixed = resolved.targetFixed;
+            segment.startLevel = currentLevel;
+            segment.targetLevel = resolved.displayLevel;
+            segment.phaseStartMs = elapsedMs;
+            segment.durationMs = rateToMs (current, resolved.targetFixed,
+                                           resolved.ratePerSample, resolved.directionDown,
+                                           resolved.sustainHold, sr);
+            segment.ratePerSample = resolved.ratePerSample;
+            segment.storedRate = resolved.storedRate;
+            segment.storedLevel = resolved.storedLevel;
+            segment.directionDown = resolved.directionDown;
+            segment.sustainHold = resolved.sustainHold;
+            segment.endOverride = isEnd;
+
+            auto& segments = release ? timing.releaseSegments : timing.noteOnSegments;
+            auto& count = release ? timing.releaseCount : timing.noteOnCount;
+            segments[(size_t) count++] = segment;
+            elapsedMs += segment.durationMs;
+            current = resolved.targetFixed;
+            currentLevel = resolved.displayLevel;
+        };
+
+        const int lastNoteOnStep = timing.sustainStep >= 0 ? timing.sustainStep : end;
+        for (int i = 0; i <= lastNoteOnStep; ++i)
+            runSegment (false, i, elapsed);
+        timing.noteOnMs = elapsed;
+
+        if (timing.sustainStep >= 0)
+        {
+            elapsed = 0.0;
+            for (int i = timing.sustainStep + 1; i <= end; ++i)
+                runSegment (true, i, elapsed);
+            timing.releaseMs = elapsed;
+        }
+
+        return timing;
+    }
+
     /** Stored (register-domain) rate/level for a UI value — exposed for tests. */
     static int storedRateForUI (Kind kind, float uiRate) noexcept { return storedRate (kind, uiRate); }
     static int storedLevelForUI (Kind kind, float uiLevel) noexcept { return storedLevel (kind, uiLevel); }
 
+    /** Effective held DCW in UI units for visualization, including the firmware's
+        UI->stored quantization, sustain/END override, and resonance clamp. A
+        sustain only holds when it is before END; END forces stored level 0 (7 for
+        resonance waves). Per-note key follow is intentionally not applied. */
+    static float dcwHeldLevelForUI (const Patch::Envelope8Data& env, bool resonanceWave) noexcept
+    {
+        const int end = std::clamp (env.endStep, 0, 7);
+        const int sustain = env.sustainStep;
+        const bool holdsBeforeEnd = sustain >= 0 && sustain < end;
+        const int stored = holdsBeforeEnd
+                         ? storedLevel (Kind::DCW, (float) env.steps[sustain].level)
+                         : 0;
+        const int effective = resonanceWave ? std::max (stored, 7) : stored;
+        return (float) effective * (99.0f / 127.0f);
+    }
+
 private:
+    struct ResolvedStep
+    {
+        double targetFixed = 0.0;
+        double ratePerSample = 0.0;
+        double displayLevel = 0.0;
+        int storedRate = 0;
+        int storedLevel = 0;
+        bool directionDown = false;
+        bool sustainHold = false;
+    };
+
+    static double targetForStoredLevel (Kind kind, int level7) noexcept
+    {
+        switch (kind)
+        {
+            case Kind::DCA: return (double) level7 * 262144.0;   // << 18
+            case Kind::DCW: return (double) level7 * 524288.0;   // << 19
+            case Kind::DCO:
+            {
+                double target = (double) (level7 & 0x3F) * 65536.0; // << 16
+                if ((level7 & 0x40) != 0) target *= 32.0;           // coarse << 21
+                return target;
+            }
+        }
+        return 0.0;
+    }
+
+    static double displayLevelForStored (Kind kind, int level7) noexcept
+    {
+        switch (kind)
+        {
+            case Kind::DCA:
+                return level7 == 0 ? 0.0
+                     : (double) std::clamp (level7 - 28, 0, 99) / 99.0;
+            case Kind::DCW:
+                return (double) std::clamp (level7, 0, 127) / 127.0;
+            case Kind::DCO:
+            {
+                const int ui = level7 < 64 ? level7 : level7 - 4;
+                return (double) std::clamp (ui, 0, 99) / 99.0;
+            }
+        }
+        return 0.0;
+    }
+
+    /** Single source of truth for register conversion and END overrides. */
+    static ResolvedStep resolveStep (Kind kind, const Step& step, bool isEnd,
+                                     int keyFollowOffset, bool resonanceWave,
+                                     bool sustainBit) noexcept
+    {
+        int rate7 = storedRate (kind, step.rate);
+        int level7 = storedLevel (kind, step.level);
+        bool directionDown = step.directionDown;
+
+        switch (kind)
+        {
+            case Kind::DCA:
+                rate7 += keyFollowOffset;
+                if (rate7 > 0x7F) rate7 = 0x7F;
+                if (isEnd)
+                {
+                    if (rate7 > 0x66) rate7 = 0x66;
+                    directionDown = true;
+                    level7 = 0;
+                    sustainBit = false;
+                }
+                break;
+
+            case Kind::DCW:
+                level7 -= keyFollowOffset;
+                if (level7 < 0) level7 = 0;
+                if (level7 < 7 && resonanceWave) level7 = 7;
+                if (isEnd)
+                {
+                    directionDown = true;
+                    level7 = resonanceWave ? 7 : 0;
+                    sustainBit = true;
+                }
+                break;
+
+            case Kind::DCO:
+                if (isEnd)
+                {
+                    directionDown = true;
+                    level7 = 0;
+                    sustainBit = true;
+                }
+                break;
+        }
+
+        ResolvedStep resolved;
+        resolved.targetFixed = targetForStoredLevel (kind, level7);
+        resolved.ratePerSample = envRate (rate7);
+        resolved.displayLevel = displayLevelForStored (kind, level7);
+        resolved.storedRate = rate7;
+        resolved.storedLevel = level7;
+        resolved.directionDown = directionDown;
+        resolved.sustainHold = sustainBit;
+        return resolved;
+    }
+
     /** Firmware UI->stored conversions (casio_cz101_v2.asm _2d70/_2d8e). */
     static int storedRate (Kind k, float ui) noexcept
     {
@@ -287,9 +539,6 @@ private:
         const bool isEnd = stepIndex >= endStep;
         const bool stepHasSustainFlag = (dataIdx == sustainStep);
 
-        int rate7 = storedRate (kind, s.rate);
-        int level7 = storedLevel (kind, s.level);
-        bool dir = s.directionDown;
         bool sustainBit = false;
 
         // Sustain-flag handling: the register sustain bit is set only once
@@ -303,61 +552,13 @@ private:
                 sustainPending = true;
         }
 
-        switch (kind)
-        {
-            case Kind::DCA:
-            {
-                rate7 += kfOffset;                 // DCA key follow: rate += offset
-                if (rate7 > 0x7F) rate7 = 0x7F;
-                // Tone-mix DCA level offset is 0 outside Tone Mix mode.
-                if (isEnd)                          // end-step override
-                {
-                    if (rate7 > 0x66) rate7 = 0x66;
-                    dir = true;                     // down
-                    level7 = 0;
-                    sustainBit = false;             // arrival finishes the voice
-                }
-                target = (double) level7 * 262144.0;   // level << 18
-                break;
-            }
-
-            case Kind::DCW:
-            {
-                level7 -= kfOffset;                 // DCW key follow: level -= offset
-                if (level7 < 0) level7 = 0;
-                if (level7 < 7 && resonanceWave) level7 = 7;
-                if (isEnd)                          // end-step override
-                {
-                    dir = true;                     // down
-                    level7 = resonanceWave ? 7 : 0;
-                    sustainBit = true;              // park and hold
-                }
-                target = (double) level7 * 524288.0;   // level << 19
-                break;
-            }
-
-            case Kind::DCO:
-            {
-                // level7 bit 6 = coarse-units flag, bits 5-0 = level6.
-                // (The firmware's note-dependent level cap is not modelled.)
-                if (isEnd)                          // end-step override
-                {
-                    dir = true;                     // down
-                    level7 = 0;
-                    sustainBit = true;              // park and hold
-                }
-                const int level6 = level7 & 0x3F;
-                target = (double) level6 * 65536.0;    // level6 << 16
-                if ((level7 & 0x40) != 0)
-                    target *= 32.0;                    // coarse: << 5 more (<< 21)
-                break;
-            }
-        }
-
+        const auto resolved = resolveStep (kind, s, isEnd, kfOffset,
+                                           resonanceWave, sustainBit);
+        target = resolved.targetFixed;
         currentStep = stepIndex;
-        rate = envRate (rate7);
-        directionDown = dir;
-        sustainHold = sustainBit;
+        rate = resolved.ratePerSample;
+        directionDown = resolved.directionDown;
+        sustainHold = resolved.sustainHold;
         holding = false;
     }
 

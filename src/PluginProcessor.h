@@ -30,7 +30,7 @@ class CZ101Processor final : public juce::AudioProcessor,
                               private juce::AudioProcessorValueTreeState::Listener
 {
 public:
-    CZ101Processor();
+    explicit CZ101Processor (juce::File userPresetDirectory = {});
     ~CZ101Processor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -48,7 +48,7 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
 
-    int getNumPrograms() override { return (int) PresetManager::factoryPrograms().size(); }
+    int getNumPrograms() override { return presetManager.getProgramCount(); }
     int getCurrentProgram() override { return presetManager.getCurrentIndex(); }
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
@@ -68,6 +68,13 @@ public:
         block. Also releases all keys in the keyboard state. */
     void panic();
 
+    /** Select the native Rate/Level envelopes or the legacy ADSR fallback.
+        The setting is stored in the existing env8 state tree. Selecting
+        8-stage re-enables all six stored hardware envelopes; selecting ADSR
+        leaves their data intact so switching back is non-destructive. */
+    void setEnvelopeMode (bool use8Stage);
+    bool is8StageEnvelopeMode() const;
+
     SynthEngine::Status getEngineStatus() const noexcept { return engine.getStatus(); }
     Patch getCurrentPatch() const noexcept { return patchSnapshot.load (std::memory_order_relaxed); }
 
@@ -83,7 +90,6 @@ private:
     ScopeFifo scopeFifo;
     juce::MidiKeyboardState keyboardState;
     std::atomic<bool> panicRequested { false };   // message thread -> audio thread
-    double currentSampleRate = 44100.0;
     float pitchBendSemitones = 0.0f;  // Current pitch bend offset in semitones
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ101Processor)

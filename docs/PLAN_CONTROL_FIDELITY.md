@@ -1,7 +1,12 @@
 # Plan: CZ-101 Control Fidelity Verification
 
-> Status: **steps 1-3 done, step 4 (documentation) done** — see "Fidelity fixes" below.
-> Starting point: `main` @ `8126269`, clean tree, 26/26 tests green in `build-make`.
+> **ARCHIVED HISTORY — NOT CURRENT STATE (archived 2026-12-24).**
+> This was the control-fidelity plan at `main` @ `8126269` (26/26 tests). Its
+> tables and decisions predate the uPD933 default, ROM presets, 8-stage
+> envelopes, wave2 controls, detune split, line-level removal and preset cleanup.
+> In particular, the old line-level decision below was reversed and those knobs
+> were removed. Use `docs/HANDOFF.md` for current state and the live
+> `controlSpec[]` table in `tests/plugin_tests.cpp` for current parameter ranges.
 
 ## Step 1 — Audit results (hardware spec vs plugin)
 

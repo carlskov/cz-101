@@ -29,21 +29,33 @@ void layoutStrips (SectionPanel& panel, Strips& strips, int columnsPerRow,
                    juce::Rectangle<int> areaOverride = {})
 {
     const auto content = areaOverride.isEmpty() ? panel.getContentArea() : areaOverride;
-    const int count = (int) strips.size();
+    int count = 0;
+    for (const auto& strip : strips)
+        if (strip->isVisible())
+            ++count;
+
+    if (count == 0)
+        return;
+
     const int rows = (count + columnsPerRow - 1) / columnsPerRow;
     const int cellW = content.getWidth() / columnsPerRow;
     const int cellH = content.getHeight() / rows;
     const int stripH = juce::jlimit (stripMinHeight, stripMaxHeight, cellH);
-    int index = 0;
+    int visibleIndex = 0;
 
-    for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < columnsPerRow && index < count; ++c, ++index)
-        {
-            const auto cell = juce::Rectangle<int> (content.getX() + c * cellW,
-                                                    content.getY() + r * cellH,
-                                                    cellW, cellH);
-            strips[(size_t) index]->setBounds (cell.withSizeKeepingCentre (cell.getWidth() - 12, stripH));
-        }
+    for (auto& strip : strips)
+    {
+        if (! strip->isVisible())
+            continue;
+
+        const int r = visibleIndex / columnsPerRow;
+        const int c = visibleIndex % columnsPerRow;
+        const auto cell = juce::Rectangle<int> (content.getX() + c * cellW,
+                                                content.getY() + r * cellH,
+                                                cellW, cellH);
+        strip->setBounds (cell.withSizeKeepingCentre (cell.getWidth() - 12, stripH));
+        ++visibleIndex;
+    }
 }
 
 /** White keys in a MIDI range, used to stretch the keyboard over its row. */
@@ -66,9 +78,17 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
 {
     setLookAndFeel (&lookAndFeel);
 
-    programSelector = std::make_unique<ProgramSelector> (
+    // Pick up library changes made by other editor instances before building
+    // the menu. Already-open editors do not continuously poll the directory.
+    proc.presets().reloadUserPresets();
+
+    programSelector = std::make_unique<ProgramSelector> (proc.presets(),
         [this] { return proc.presets().getCurrentIndex(); },
-        [this] (int index) { proc.presets().loadProgram (index); });
+        [this] (int index)
+        {
+            proc.setCurrentProgram (index);
+            proc.updateHostDisplay();
+        });
     addAndMakeVisible (*programSelector);
 
     scope = std::make_unique<ScopeComponent> (proc);
@@ -78,13 +98,26 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     addAndMakeVisible (panelEnvelope);
     addAndMakeVisible (panelMod);
 
-    // DCW visualization lives in the TONE panel (where DCW controls are)
-    dcwDisplay = std::make_unique<WaveformDisplay> (proc);
-    panelTone.addAndMakeVisible (*dcwDisplay);
+    // Full-width oscillator preview; envelope editing stays in section 2.
+    waveformDisplay = std::make_unique<WaveformDisplay> (proc);
+    panelTone.addAndMakeVisible (*waveformDisplay);
 
     // DCA envelope visualization lives in the ENVELOPES panel
     dcaDisplay = std::make_unique<DcaEnvelopeDisplay> (proc);
     panelEnvelope.addAndMakeVisible (*dcaDisplay);
+
+    // The direct step-cell editor is the standard envelope page. The legacy
+    // controls below are used only when an old session is already in ADSR mode.
+    envelope8Editor = std::make_unique<Envelope8Editor> (proc);
+    panelEnvelope.addAndMakeVisible (*envelope8Editor);
+
+    panelEnvelope.addAndMakeVisible (envelopeExpandButton);
+    envelopeExpandButton.setClickingTogglesState (true);
+    envelopeExpandButton.setTooltip ("Give the 8-stage editor the full three-panel body");
+    envelopeExpandButton.onClick = [this]
+    {
+        setEnvelopeExpanded (envelopeExpandButton.getToggleState());
+    };
 
     const std::array<int, 15> toneIds { pid::line1Wave, pid::line1Wave2, pid::line1Window,
                                         pid::line2Wave, pid::line2Wave2, pid::line2Window,
@@ -99,8 +132,8 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
         panelTone.addAndMakeVisible (*toneStrips[i]);
     }
 
-    const std::array<int, 6> envelopeIds { pid::dcaAttack, pid::dcaDecay, pid::dcaSustain,
-                                           pid::dcaRelease, pid::dcaKeyFollow, pid::dcaVelocity };
+    const std::array<int, 5> envelopeIds { pid::dcaAttack, pid::dcaDecay, pid::dcaSustain,
+                                           pid::dcaRelease, pid::dcaKeyFollow };
 
     for (size_t i = 0; i < envelopeStrips.size(); ++i)
     {
@@ -108,12 +141,13 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
         panelEnvelope.addAndMakeVisible (*envelopeStrips[i]);
     }
 
-    const std::array<int, 18> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
-                                       pid::vibratoWave, pid::pitchEnv, pid::pitchEnvRate,
-                                       pid::pitchEnvDir, pid::modLevel, pid::noiseLevel,
+    const std::array<int, 19> modIds { pid::vibrato, pid::vibratoRate, pid::vibratoDelay,
+                                       pid::vibratoWave, pid::dcaVelocity, pid::modLevel,
+                                       pid::noiseLevel, pid::octaveRange,
                                        pid::detunePol, pid::detuneOct, pid::detuneNote, pid::detuneFine,
-                                       pid::octaveRange, pid::lineSelect,
-                                       pid::bendRange, pid::portamentoTime, pid::portamentoOn };
+                                       pid::lineSelect, pid::bendRange,
+                                       pid::portamentoTime, pid::portamentoOn,
+                                       pid::pitchEnv, pid::pitchEnvRate, pid::pitchEnvDir };
 
     for (size_t i = 0; i < modStrips.size(); ++i)
     {
@@ -133,11 +167,16 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     initButton.setTooltip ("First factory program");
     panicButton.setTooltip ("Cut all sound immediately");
     loadButton.setTooltip ("Load .syx patch file");
-    saveButton.setTooltip ("Save patch as .syx file");
-    initButton.onClick = [this] { proc.presets().loadProgram (0); };
+    saveButton.setTooltip ("Save user preset with name, bank and tags; export .syx from the dialog");
+    initButton.onClick = [this]
+    {
+        proc.setCurrentProgram (0);
+        proc.updateHostDisplay();
+    };
     panicButton.onClick = [this] { proc.panic(); };
     loadButton.onClick = [this]
     {
+        juce::Component::SafePointer<CZ101Editor> safeThis (this);
         juce::FileChooser chooser ("Load CZ-101 Patch",
                                    juce::File::getSpecialLocation (juce::File::userHomeDirectory),
                                    "*.syx;*.SYX");
@@ -147,42 +186,31 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
             Patch patch;
             if (SysexParser::loadFile (file.getFullPathName().toStdString(), patch))
             {
+                proc.panic();
                 Parameters::applyPatch (proc.parameters(), patch);
+                proc.presets().markSelectionUnmatched();
+                programSelector->refresh();
                 loadButton.setButtonText ("OK");
-                juce::Timer::callAfterDelay (1000, [this] { loadButton.setButtonText ("LOAD"); });
+                juce::Timer::callAfterDelay (1000, [safeThis]
+                {
+                    if (safeThis == nullptr)
+                        return;
+                    safeThis->loadButton.setButtonText ("LOAD");
+                });
             }
             else
             {
                 loadButton.setButtonText ("ERR");
-                juce::Timer::callAfterDelay (1500, [this] { loadButton.setButtonText ("LOAD"); });
+                juce::Timer::callAfterDelay (1500, [safeThis]
+                {
+                    if (safeThis == nullptr)
+                        return;
+                    safeThis->loadButton.setButtonText ("LOAD");
+                });
             }
         }
     };
-    saveButton.onClick = [this]
-    {
-        juce::FileChooser chooser ("Save CZ-101 Patch",
-                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                                       .getChildFile ("cz101-patch.syx"),
-                                   "*.syx");
-        if (chooser.browseForFileToSave (true))
-        {
-            auto file = chooser.getResult();
-            if (! file.hasFileExtension ("syx"))
-                file = file.withFileExtension ("syx");
-
-            const Patch patch = Parameters::readPatch (proc.parameters());
-            if (SysexWriter::saveFile (file.getFullPathName().toStdString(), patch))
-            {
-                saveButton.setButtonText ("OK");
-                juce::Timer::callAfterDelay (1000, [this] { saveButton.setButtonText ("SAVE"); });
-            }
-            else
-            {
-                saveButton.setButtonText ("ERR");
-                juce::Timer::callAfterDelay (1500, [this] { saveButton.setButtonText ("SAVE"); });
-            }
-        }
-    };
+    saveButton.onClick = [this] { showSavePresetDialog(); };
     addAndMakeVisible (initButton);
     addAndMakeVisible (panicButton);
     addAndMakeVisible (loadButton);
@@ -191,6 +219,7 @@ CZ101Editor::CZ101Editor (CZ101Processor& processor)
     setResizable (true, true);
     setResizeLimits (960, 600, 1700, 1000);
     setSize (1180, 720);
+    updateEnvelopePage();
 
     startTimerHz (10);
 }
@@ -201,10 +230,172 @@ CZ101Editor::~CZ101Editor()
     setLookAndFeel (nullptr);
 }
 
+void CZ101Editor::showSavePresetDialog()
+{
+    juce::Component::SafePointer<CZ101Editor> safeThis (this);
+    const bool hasSelection = proc.presets().hasValidSelection();
+    const auto current = proc.presets().getProgramInfo (proc.presets().getCurrentIndex());
+    const auto initialName = hasSelection ? current.name : juce::String();
+    const auto initialBank = hasSelection && ! current.isHW ? current.bank : juce::String ("User");
+    const auto initialTags = hasSelection && ! current.isHW ? current.tags.joinIntoString (", ")
+                                                            : juce::String ("User");
+
+    juce::AlertWindow dialog ("Save User Preset", "", juce::AlertWindow::NoIcon);
+    juce::String message = "Name + Bank identifies a preset. Saving the same user Name + Bank overwrites it; HW presets are read-only.\n";
+    message += proc.presets().getUserPresetDirectory().getFullPathName();
+    if (! hasSelection)
+        message += "\nNo matching library preset is selected. Enter a name for the live state; no identity is prefilled.";
+    dialog.setMessage (message);
+    dialog.addTextEditor ("name", initialName, "Name");
+    dialog.addTextEditor ("bank", initialBank, "Bank");
+    dialog.addTextEditor ("tags", initialTags, "Tags / label (e.g. HW, User)");
+    dialog.addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog.addButton ("Export .syx", 2);
+    dialog.addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    const int choice = dialog.runModalLoop();
+    if (choice == 2)
+    {
+        exportSysexPatch();
+        return;
+    }
+    if (choice != 1)
+        return;
+
+    const auto name = dialog.getTextEditorContents ("name");
+    const auto bank = dialog.getTextEditorContents ("bank");
+    const auto tags = dialog.getTextEditorContents ("tags");
+    juce::String error;
+
+    if (! proc.presets().saveUserPreset (name, bank, PresetManager::parseTagsText (tags), error))
+    {
+        saveButton.setButtonText ("ERR");
+        juce::AlertWindow::showMessageBox (juce::AlertWindow::WarningIcon,
+                                           "Preset not saved", error, "OK", this);
+        juce::Timer::callAfterDelay (1500, [safeThis]
+        {
+            if (safeThis == nullptr)
+                return;
+            safeThis->saveButton.setButtonText ("SAVE");
+        });
+        return;
+    }
+
+    programSelector->rebuild();
+    proc.updateHostDisplay();
+    saveButton.setButtonText ("OK");
+    juce::Timer::callAfterDelay (1000, [safeThis]
+        {
+            if (safeThis == nullptr)
+                return;
+            safeThis->saveButton.setButtonText ("SAVE");
+        });
+}
+
+void CZ101Editor::exportSysexPatch()
+{
+    juce::Component::SafePointer<CZ101Editor> safeThis (this);
+    juce::FileChooser chooser ("Export CZ-101 Patch",
+                               juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                   .getChildFile ("cz101-patch.syx"),
+                               "*.syx");
+    if (! chooser.browseForFileToSave (true))
+        return;
+
+    auto file = chooser.getResult();
+    if (! file.hasFileExtension ("syx"))
+        file = file.withFileExtension ("syx");
+
+    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (SysexWriter::saveFile (file.getFullPathName().toStdString(), patch))
+    {
+        saveButton.setButtonText ("OK");
+        juce::Timer::callAfterDelay (1000, [safeThis]
+        {
+            if (safeThis == nullptr)
+                return;
+            safeThis->saveButton.setButtonText ("SAVE");
+        });
+    }
+    else
+    {
+        saveButton.setButtonText ("ERR");
+        juce::Timer::callAfterDelay (1500, [safeThis]
+        {
+            if (safeThis == nullptr)
+                return;
+            safeThis->saveButton.setButtonText ("SAVE");
+        });
+    }
+}
+
+void CZ101Editor::setEnvelopeExpanded (bool expanded)
+{
+    envelopeExpanded = expanded && proc.is8StageEnvelopeMode();
+    envelopeExpandButton.setToggleState (envelopeExpanded, juce::dontSendNotification);
+    updateEnvelopePage();
+}
+
+void CZ101Editor::setWaveformView (WaveformView view)
+{
+    waveformDisplay->setView (view);
+}
+
 void CZ101Editor::timerCallback()
 {
+    if (proc.is8StageEnvelopeMode() != lastEnvelopeMode)
+        updateEnvelopePage();
+
     if (programSelector != nullptr)
         programSelector->refresh();
+}
+
+void CZ101Editor::updateEnvelopePage()
+{
+    const bool use8Stage = proc.is8StageEnvelopeMode();
+    lastEnvelopeMode = use8Stage;
+    if (! use8Stage)
+        envelopeExpanded = false;
+
+    envelopeExpandButton.setVisible (use8Stage);
+    envelopeExpandButton.setToggleState (envelopeExpanded, juce::dontSendNotification);
+    envelopeExpandButton.setButtonText (envelopeExpanded ? "COLLAPSE" : "EXPAND");
+
+    // Current sessions expose only hardware-envelope controls. The old strips
+    // remain solely as an automatic compatibility page for legacy ADSR state.
+    for (size_t i = 0; i < toneStrips.size(); ++i)
+        toneStrips[i]->setVisible (! use8Stage || i < 8);
+
+    for (auto& strip : envelopeStrips)
+        strip->setVisible (! use8Stage);
+
+    dcaDisplay->setVisible (! use8Stage);
+    envelope8Editor->setVisible (use8Stage);
+
+    for (size_t i = 0; i < modStrips.size(); ++i)
+        modStrips[i]->setVisible (! use8Stage || i < 16);
+
+    resized();
+}
+
+void CZ101Editor::layoutEnvelopePanel()
+{
+    auto heading = panelEnvelope.getLocalBounds().removeFromTop (SectionPanel::headingHeight);
+    if (envelopeExpandButton.isVisible())
+        envelopeExpandButton.setBounds (heading.removeFromRight (78).reduced (4, 2));
+
+    auto content = panelEnvelope.getContentArea();
+    if (proc.is8StageEnvelopeMode())
+    {
+        envelope8Editor->setExpanded (envelopeExpanded);
+        envelope8Editor->setBounds (content);
+        return;
+    }
+
+    const int displayHeight = juce::jlimit (50, 80, content.getHeight() / 3);
+    auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
+    layoutStrips (panelEnvelope, envelopeStrips, 3, content);
+    dcaDisplay->setBounds (displayArea);
 }
 
 void CZ101Editor::paint (juce::Graphics& g)
@@ -241,7 +432,7 @@ void CZ101Editor::resized()
     auto header = bounds.removeFromTop (headerHeight).reduced (12, 0);
     header.removeFromLeft (logoWidth + 12);             // painted CZ-101 wordmark
     programSelector->setBounds (header.removeFromLeft (programWidth)
-                                    .withSizeKeepingCentre (programWidth, 36));
+                                    .withSizeKeepingCentre (programWidth, 44));
     initButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
     panicButton.setBounds (header.removeFromLeft (60).withSizeKeepingCentre (52, 30));
     loadButton.setBounds  (header.removeFromLeft (56).withSizeKeepingCentre (48, 30));
@@ -264,38 +455,56 @@ void CZ101Editor::resized()
     chorusStrip.setBounds (patchArea.removeFromTop (keyboardRowHeight / 2));
     outputStrip.setBounds (patchArea);
 
+    const bool expandedEditor = envelopeExpanded && proc.is8StageEnvelopeMode();
+    panelTone.setVisible (! expandedEditor);
+    panelMod.setVisible (! expandedEditor);
+
     const int gap = 8;
-    const int panelHeight = (body.getHeight() - 2 * gap) / 3;
-
-    panelTone.setBounds (body.removeFromTop (panelHeight));
-    body.removeFromTop (gap);
-    panelEnvelope.setBounds (body.removeFromTop (panelHeight));
-    body.removeFromTop (gap);
-    panelMod.setBounds (body);
-
-    // Panel 1 (TONE/DCW): reserve bottom space for the DCW visualization.
-    // 13 strips in 8 columns = 2 rows (8+5), leaving room for the display.
+    if (expandedEditor)
     {
-        auto content = panelTone.getContentArea();
-        const int displayHeight = juce::jlimit (50, 70, content.getHeight() / 3);
-        auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
-        layoutStrips (panelTone, toneStrips, 8, content);
-        dcwDisplay->setBounds (displayArea);
+        panelEnvelope.setBounds (body);
+        layoutEnvelopePanel();
     }
-
-    // Panel 2 (ENVELOPES): reserve bottom space for the DCA envelope display.
+    else
     {
-        auto content = panelEnvelope.getContentArea();
-        const int displayHeight = juce::jlimit (50, 80, content.getHeight() / 3);
-        auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
-        layoutStrips (panelEnvelope, envelopeStrips, 3, content);
-        dcaDisplay->setBounds (displayArea);
-    }
+        const int panelHeight = (body.getHeight() - 2 * gap) / 3;
+        panelTone.setBounds (body.removeFromTop (panelHeight));
+        body.removeFromTop (gap);
+        panelEnvelope.setBounds (body.removeFromTop (panelHeight));
+        body.removeFromTop (gap);
+        panelMod.setBounds (body);
 
-    // 18 strips in 7 columns = 3 rows (7+7+4), which also groups them
-    // semantically: vibrato+pitch-env / mod+detune+octave / line+bend+porta.
-    // 6 columns would split the detune quad across rows.
-    layoutStrips (panelMod, modStrips, 7);
+        // Panel 1: reserve display space only when every visible strip row keeps
+        // its minimum usable height. Small legacy layouts hide the preview rather
+        // than overlapping the compatibility controls.
+        {
+            auto content = panelTone.getContentArea();
+            int visibleStrips = 0;
+            for (const auto& strip : toneStrips)
+                if (strip->isVisible())
+                    ++visibleStrips;
+
+            const int rows = (visibleStrips + 7) / 8;
+            const int displayHeight = juce::jlimit (50, 70, content.getHeight() / 3);
+            const bool showDisplay = rows == 0
+                                  || content.getHeight() - displayHeight >= rows * stripMinHeight;
+            waveformDisplay->setVisible (showDisplay);
+
+            if (showDisplay)
+            {
+                auto displayArea = content.removeFromBottom (displayHeight).reduced (6, 3);
+                waveformDisplay->setBounds (displayArea);
+            }
+            layoutStrips (panelTone, toneStrips, 8, content);
+        }
+
+        // Panel 2 (ENVELOPES): the direct editor, or the automatic legacy page.
+        layoutEnvelopePanel();
+
+        // Current sessions use two balanced rows of eight and keep the detune
+        // quad together. Legacy sessions retain their seven-column layout.
+        layoutStrips (panelMod, modStrips, proc.is8StageEnvelopeMode() ? 8 : 7);
+    }
 
     // Keyboard: stretch the keys so the visible range fills its row exactly.
     const int whiteKeys = countWhiteKeys (keyboard.getLowestVisibleKey(),

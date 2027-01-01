@@ -1,520 +1,313 @@
 #include "WaveformDisplay.h"
 
-#include "Envelope8Renderer.h"
 #include "LookAndFeel.h"
 #include "Parameters.h"
-#include "dsp/EnvelopeGenerator.h"
+#include "dsp/EnvelopeGenerator8.h"
 #include "dsp/PhaseDistortionOscillator.h"
 #include "dsp/Upd933Oscillator.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace cz101
 {
+namespace
+{
+constexpr double previewSampleRate = 48000.0;
+
+float envelopePreviewDcw (const Patch& patch, const Patch::Envelope8Data& env,
+                          bool resonanceWave)
+{
+    if (patch.use8StageEnvelopes && env.enabled)
+        return EnvelopeGenerator8::dcwHeldLevelForUI (env, resonanceWave);
+
+    const float start = (float) patch.dcwValue;
+    const float end = (float) patch.dcwEnd;
+    return start + (end - start) * ((float) patch.dcwSustain / 99.0f);
+}
+
+bool usesResonanceWave (const Patch::Line& line)
+{
+    return line.wave == 6 || (line.wave2Present && line.wave2 == 6);
+}
+
+juce::String previewWaveName (int wave, bool useUpd933, bool mathCarrier = false)
+{
+    if (mathCarrier)
+        return "CORE";
+
+    if (useUpd933)
+        return Upd933Oscillator::waveName (wave);
+
+    static const char* names[] = { "SAW", "SQR", "PLS" };
+    return names[std::clamp (wave, 0, 2)];
+}
+
+juce::String lineSelectName (int lineSelect)
+{
+    switch (lineSelect)
+    {
+        case 0:  return "1";
+        case 1:  return "2";
+        case 2:  return "1+1'";
+        case 3:  return "1+2'";
+        default: return "?";
+    }
+}
+
+juce::String dcwText (float dcw)
+{
+    return juce::String ((int) std::lround (dcw));
+}
+
+void configureViewButton (juce::ToggleButton& button)
+{
+    button.setClickingTogglesState (true);
+    button.setRadioGroupId (7401, juce::dontSendNotification);
+}
+}
+
+WaveformPreviewData renderWaveformPreview (const Patch& patch, WaveformView view,
+                                           int numPoints)
+{
+    const int count = std::max (2, numPoints);
+    const double frequency = previewSampleRate / (double) count;
+    const int lineSelect = std::clamp (patch.lineSelect, 0, 3);
+    const bool shared = lineSelect == 2;
+    const auto& line2 = shared ? patch.line1 : patch.line2;
+
+    WaveformPreviewData result;
+    result.source = patch;
+    result.points.assign ((size_t) count, 0.0f);
+    const bool resonance1 = usesResonanceWave (patch.line1);
+    const bool resonance2 = usesResonanceWave (line2);
+    result.line1Dcw = envelopePreviewDcw (patch, patch.dcwEnv8, resonance1);
+    result.line2Dcw = result.line1Dcw;
+
+    if (! shared && patch.use8StageEnvelopes && patch.dcwEnv8Line2.enabled)
+        result.line2Dcw = envelopePreviewDcw (patch, patch.dcwEnv8Line2, resonance2);
+
+    result.line1Wave = patch.line1.wave;
+    result.line2Wave = patch.useUpd933 ? line2.wave : -1;
+    result.line1Muted = lineSelect == 1;
+    result.line2Muted = lineSelect == 0;
+    result.line2UsesLine1 = shared;
+
+    const bool include1 = view == WaveformView::line1
+                       || (view == WaveformView::mix && ! result.line1Muted);
+    const bool include2 = view == WaveformView::line2
+                       || (view == WaveformView::mix && ! result.line2Muted);
+    const float dcw1 = std::clamp (result.line1Dcw / 99.0f, 0.0f, 1.0f);
+    const float dcw2 = std::clamp (result.line2Dcw / 99.0f, 0.0f, 1.0f);
+
+    if (patch.useUpd933)
+    {
+        Upd933Oscillator osc1, osc2;
+        osc1.setSampleRate (previewSampleRate);
+        osc2.setSampleRate (previewSampleRate);
+        osc1.reset (0.0);
+        osc2.reset (0.0);
+
+        const int w1a = std::clamp (patch.line1.wave, 0, 7);
+        const int w1b = patch.line1.wave2Present ? std::clamp (patch.line1.wave2, 0, 7) : w1a;
+        const int w2a = std::clamp (line2.wave, 0, 7);
+        const int w2b = line2.wave2Present ? std::clamp (line2.wave2, 0, 7) : w2a;
+        const int win1 = std::clamp (patch.line1.window, 0, 7);
+        const int win2 = std::clamp (line2.window, 0, 7);
+
+        for (int i = 0; i < count; ++i)
+        {
+            if (include1)
+                result.points[(size_t) i] += osc1.process (frequency, w1a, w1b, win1, dcw1);
+            if (include2)
+                result.points[(size_t) i] += osc2.process (frequency, w2a, w2b, win2, dcw2);
+        }
+    }
+    else
+    {
+        PhaseDistortionOscillator osc1, osc2;
+        osc1.setSmoothing (1.0e6, previewSampleRate);
+        osc2.setSmoothing (1.0e6, previewSampleRate);
+        osc1.primeAmount (result.line1Dcw);
+        osc2.primeAmount (result.line2Dcw);
+        osc1.reset (0.0);
+        osc2.reset (0.0);
+
+        const auto wave1 = static_cast<PhaseDistortionOscillator::Wave> (
+            std::clamp (patch.line1.wave, 0, 2));
+        const float gain1 = PhaseDistortionOscillator::waveGain (wave1)
+                          * (patch.resonance ? 1.4f : 1.0f);
+
+        for (int i = 0; i < count; ++i)
+        {
+            if (include1)
+                result.points[(size_t) i] += osc1.process (frequency, result.line1Dcw,
+                                                           wave1, gain1, previewSampleRate);
+            if (include2)
+                result.points[(size_t) i] += osc2.processAtCarrierPhase (1.0f, frequency,
+                                                                         previewSampleRate);
+        }
+    }
+
+    return result;
+}
+
 WaveformDisplay::WaveformDisplay (CZ101Processor& processor)
     : proc (processor)
 {
-    setInterceptsMouseClicks (true, false);
-    points.resize (numPoints);
-    envelopePoints.resize (numEnvPoints);
-    renderWaveform();
-    renderEnvelope();
+    setInterceptsMouseClicks (false, true);
+
+    const WaveformView views[] = { WaveformView::line1, WaveformView::line2, WaveformView::mix };
+    juce::ToggleButton* buttons[] = { &line1Button, &line2Button, &mixButton };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto selectedView = views[i];
+        configureViewButton (*buttons[i]);
+        addAndMakeVisible (*buttons[i]);
+        buttons[i]->onClick = [this, selectedView] { setView (selectedView); };
+    }
+
+    line1Button.setTooltip ("Solo line-1 preview using line-1 DCW; patch mute is shown in the label");
+    line2Button.setTooltip ("Solo line-2 preview using its effective DCW; sharing and fallback use line 1");
+    mixButton.setTooltip ("Combined preview following the patch's line-select routing");
+
+    setView (WaveformView::mix);
     startTimerHz (15);
 }
 
-juce::Rectangle<int> WaveformDisplay::getEnvelopeArea() const
+void WaveformDisplay::setView (WaveformView newView)
 {
-    auto area = getLocalBounds().reduced (6);
-    area.removeFromTop (12);  // label area
-    const int splitX = area.getX() + (int) ((float) area.getWidth() * 0.45f);
-    return area.withRight (splitX - 2);
-}
-
-void WaveformDisplay::mouseDown (const juce::MouseEvent& e)
-{
-    const Patch patch = Parameters::readPatch (proc.parameters());
-    if (! (patch.use8StageEnvelopes && patch.dcwEnv8.enabled))
-        return;
-
-    const auto envArea = getEnvelopeArea();
-    if (! envArea.contains (e.position.toInt()))
-        return;  // Click was in the waveform pane, not the envelope pane.
-
-    if (e.mods.isRightButtonDown())
-    {
-        // Right-click: toggle sustain point.
-        const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
-        if (step >= 0)
-        {
-            auto env8 = proc.parameters().state.getChildWithName ("env8");
-            if (env8.isValid())
-            {
-                auto node = env8.getChildWithName ("dcw");
-                if (node.isValid())
-                {
-                    const int currentSustain = (int) node.getProperty ("sustainStep", -1);
-                    node.setProperty ("sustainStep", currentSustain == step ? -1 : step, nullptr);
-                    repaint();
-                }
-            }
-        }
-        return;
-    }
-
-    if (e.mods.isShiftDown())
-    {
-        // Shift+click: set end step.
-        const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
-        if (step >= 0)
-        {
-            auto env8 = proc.parameters().state.getChildWithName ("env8");
-            if (env8.isValid())
-            {
-                auto node = env8.getChildWithName ("dcw");
-                if (node.isValid())
-                {
-                    node.setProperty ("endStep", step, nullptr);
-                    const int sustain = (int) node.getProperty ("sustainStep", -1);
-                    if (sustain > step)
-                        node.setProperty ("sustainStep", -1, nullptr);
-                    if (! (bool) node.getProperty ("enabled", false))
-                        node.setProperty ("enabled", true, nullptr);
-                    repaint();
-                }
-            }
-        }
-        return;
-    }
-
-    // Left-click: select step and begin drag.
-    const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
-    if (step >= 0)
-    {
-        selectedStep = step;
-        isDragging = true;
-        dragStartPos = e.position;
-        dragStartRate = patch.dcwEnv8.steps[step].rate;
-        dragStartLevel = patch.dcwEnv8.steps[step].level;
-        repaint();
-    }
-}
-
-void WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
-{
-    if (! isDragging || selectedStep < 0)
-        return;
-
-    auto env8 = proc.parameters().state.getChildWithName ("env8");
-    if (! env8.isValid())
-        return;
-
-    auto node = env8.getChildWithName ("dcw");
-    if (! node.isValid())
-        return;
-
-    const float deltaX = e.position.x - dragStartPos.x;
-    const float deltaY = e.position.y - dragStartPos.y;
-
-    const int newRate = std::clamp (dragStartRate + (int) (deltaX / 2.0f), 0, 99);
-    const int newLevel = std::clamp (dragStartLevel - (int) (deltaY), 0, 99);
-
-    node.setProperty ("rate" + juce::String (selectedStep), newRate, nullptr);
-    node.setProperty ("level" + juce::String (selectedStep), newLevel, nullptr);
-
-    if (! (bool) node.getProperty ("enabled", false))
-        node.setProperty ("enabled", true, nullptr);
-
+    view = newView;
+    line1Button.setToggleState (view == WaveformView::line1, juce::dontSendNotification);
+    line2Button.setToggleState (view == WaveformView::line2, juce::dontSendNotification);
+    mixButton.setToggleState (view == WaveformView::mix, juce::dontSendNotification);
+    refreshPreview();
     repaint();
 }
 
-void WaveformDisplay::mouseUp (const juce::MouseEvent&)
+void WaveformDisplay::refreshPreview()
 {
-    isDragging = false;
-}
-
-void WaveformDisplay::mouseWheelMove (const juce::MouseEvent& e,
-                                       const juce::MouseWheelDetails& wheel)
-{
-    const Patch patch = Parameters::readPatch (proc.parameters());
-    if (! (patch.use8StageEnvelopes && patch.dcwEnv8.enabled))
-        return;
-
-    const auto envArea = getEnvelopeArea();
-    if (! envArea.contains (e.position.toInt()))
-        return;
-
-    const int step = Envelope8Renderer::hitTest (e.position, envArea, patch.dcwEnv8);
-    if (step < 0)
-        return;
-
-    auto env8 = proc.parameters().state.getChildWithName ("env8");
-    if (! env8.isValid())
-        return;
-
-    auto node = env8.getChildWithName ("dcw");
-    if (! node.isValid())
-        return;
-
-    const int currentRate = (int) node.getProperty ("rate" + juce::String (step),
-                                                      patch.dcwEnv8.steps[step].rate);
-    const int delta = wheel.deltaY > 0 ? 1 : -1;
-    const int newRate = std::clamp (currentRate + delta, 0, 99);
-    node.setProperty ("rate" + juce::String (step), newRate, nullptr);
-
-    if (! (bool) node.getProperty ("enabled", false))
-        node.setProperty ("enabled", true, nullptr);
-
-    repaint();
+    preview = renderWaveformPreview (Parameters::readPatch (proc.parameters()), view, numPoints);
 }
 
 void WaveformDisplay::timerCallback()
 {
-    const Patch patch = Parameters::readPatch (proc.parameters());
+    if (! isShowing())
+        return;
 
-    // Check if DCW 8-stage data changed.
-    const bool dcwEnv8Active = patch.use8StageEnvelopes && patch.dcwEnv8.enabled;
-    int dcwEnv8Hash = 0;
-    if (dcwEnv8Active)
+    refreshPreview();
+    repaint();
+}
+
+void WaveformDisplay::visibilityChanged()
+{
+    if (isShowing())
     {
-        dcwEnv8Hash = patch.dcwEnv8.endStep * 31 + patch.dcwEnv8.sustainStep * 17
-                    + (patch.dcwEnv8.enabled ? 1 : 0);
-        for (int i = 0; i < 8; ++i)
-            dcwEnv8Hash = dcwEnv8Hash * 31 + patch.dcwEnv8.steps[i].rate * 7
-                        + patch.dcwEnv8.steps[i].level * 13;
-    }
-
-    // Re-render when any DCW-affecting parameter changes
-    if (patch.line1.wave != lastWave
-        || patch.line2.wave != lastWave2
-        || patch.dcwValue != lastDcw
-        || patch.dcwAttack != lastDcwAttack
-        || patch.dcwDecay != lastDcwDecay
-        || patch.dcwSustain != lastDcwSustain
-        || patch.dcwRelease != lastDcwRelease
-        || patch.dcwEnd != lastDcwEnd
-        || patch.dcwKeyFollow != lastDcwKeyFollow
-        || patch.line1.window != lastWindow
-        || patch.line2.window != lastWindow2
-        || (int) patch.useUpd933 != lastMode
-        || dcwEnv8Hash != lastDcwEnv8Hash
-        || dcwEnv8Active != lastDcwEnv8Active)
-    {
-        lastWave = patch.line1.wave;
-        lastWave2 = patch.line2.wave;
-        lastDcw = patch.dcwValue;
-        lastDcwAttack = patch.dcwAttack;
-        lastDcwDecay = patch.dcwDecay;
-        lastDcwSustain = patch.dcwSustain;
-        lastDcwRelease = patch.dcwRelease;
-        lastDcwEnd = patch.dcwEnd;
-        lastDcwKeyFollow = patch.dcwKeyFollow;
-        lastWindow = patch.line1.window;
-        lastWindow2 = patch.line2.window;
-        lastMode = (int) patch.useUpd933;
-        lastDcwEnv8Hash = dcwEnv8Hash;
-        lastDcwEnv8Active = dcwEnv8Active;
-
-        // Clear selection if 8-stage DCW was deactivated.
-        if (! dcwEnv8Active)
-            selectedStep = -1;
-
-        renderWaveform();
-        renderEnvelope();
+        refreshPreview();
         repaint();
     }
 }
 
-void WaveformDisplay::renderEnvelope()
+void WaveformDisplay::resized()
 {
-    const Patch patch = Parameters::readPatch (proc.parameters());
+    auto area = getLocalBounds().reduced (6);
+    auto header = area.removeFromTop (18);
+    auto buttons = header.removeFromRight (juce::jmin (124, header.getWidth()));
 
-    // Render the DCW envelope contour matching the DSP exactly.
-    // Uses the same timing constants and easing curves as EnvelopeGenerator.
-    //
-    // X axis: time (attack + decay + sustain hold + release)
-    // Y axis: DCW amount (0-99), mapped from envelope value via:
-    //   amount = dcwValue + (dcwEnd - dcwValue) * envValue
-    //
-    // The DCW envelope releases toward dcwEnd (releaseTarget=1.0), not back
-    // to dcwValue — matching Voice::prepare() which sets dcw.setReleaseTarget(1.0f).
+    mixButton.setBounds (buttons.removeFromRight (juce::jmin (48, buttons.getWidth())).reduced (2, 0));
+    line2Button.setBounds (buttons.removeFromRight (juce::jmin (38, buttons.getWidth())).reduced (2, 0));
+    line1Button.setBounds (buttons.removeFromRight (juce::jmin (38, buttons.getWidth())).reduced (2, 0));
 
-    const float startDcw = (float) patch.dcwValue;
-    const float endDcw = (float) patch.dcwEnd;
-
-    // Timing: same per-stage min/max as EnvelopeGenerator (now public constants).
-    const double attackSec  = EnvelopeGenerator::secondsForTime ((float) patch.dcwAttack,
-                                                                  EnvelopeGenerator::attackMin,
-                                                                  EnvelopeGenerator::attackMax);
-    const double decaySec   = EnvelopeGenerator::secondsForTime ((float) patch.dcwDecay,
-                                                                  EnvelopeGenerator::decayMin,
-                                                                  EnvelopeGenerator::decayMax);
-    const double releaseSec = EnvelopeGenerator::secondsForTime ((float) patch.dcwRelease,
-                                                                  EnvelopeGenerator::releaseMin,
-                                                                  EnvelopeGenerator::releaseMax);
-    const float sustainLevel = (float) patch.dcwSustain / 99.0f;
-    constexpr float releaseTarget = 1.0f;  // DCW releases toward dcwEnd
-
-    const double sustainHoldSec = 0.5;
-    double totalSec = attackSec + decaySec + sustainHoldSec + releaseSec;
-    if (totalSec <= 0.0)
-        totalSec = 1.0;
-
-    for (int i = 0; i < numEnvPoints; ++i)
-    {
-        const double t = (double) i / (double) (numEnvPoints - 1) * totalSec;
-        float envValue = 0.0f;
-
-        if (t < attackSec)
-        {
-            // Attack: two-stage smoothStep (matches EnvelopeGenerator with
-            // attackPeakFraction=1.0). First half rises 0→1, second half flat.
-            const float p = attackSec > 0.0 ? (float) (t / attackSec) : 1.0f;
-            envValue = p < 0.5f ? EnvelopeGenerator::smoothStep (p * 2.0f) : 1.0f;
-        }
-        else if (t < attackSec + decaySec)
-        {
-            // Decay: easeOut from 1.0 to sustainLevel (matches DSP).
-            const float p = decaySec > 0.0 ? (float) ((t - attackSec) / decaySec) : 1.0f;
-            envValue = 1.0f + (sustainLevel - 1.0f) * EnvelopeGenerator::easeOut (p);
-        }
-        else if (t < attackSec + decaySec + sustainHoldSec)
-        {
-            // Sustain: hold at sustainLevel.
-            envValue = sustainLevel;
-        }
-        else
-        {
-            // Release: curved tail from sustainLevel toward releaseTarget (1.0).
-            // Matches DSP: current = from + (target - from) * pow(p, 0.6).
-            const float p = releaseSec > 0.0
-                ? (float) ((t - attackSec - decaySec - sustainHoldSec) / releaseSec)
-                : 1.0f;
-            envValue = sustainLevel + (releaseTarget - sustainLevel) * std::pow (p, 0.6f);
-        }
-
-        envValue = std::clamp (envValue, 0.0f, 1.0f);
-
-        const float dcwAmount = startDcw + (endDcw - startDcw) * envValue;
-        envelopePoints[(size_t) i] = dcwAmount / 99.0f;
-    }
-}
-
-void WaveformDisplay::renderWaveform()
-{
-    const Patch patch = Parameters::readPatch (proc.parameters());
-    constexpr double sr = 48000.0;
-    const double freq = sr / (double) numPoints;
-
-    // Render at the sustain-level DCW amount so that tweaking parameters
-    // visibly changes the waveform. In 8-stage mode, use the sustain step's
-    // level (or end step if no sustain). In ADSR mode, use the ADSR sustain.
-    float dcw = 0.0f;
-
-    if (patch.use8StageEnvelopes && patch.dcwEnv8.enabled)
-    {
-        const int sustainStep = patch.dcwEnv8.sustainStep >= 0
-            ? patch.dcwEnv8.sustainStep
-            : patch.dcwEnv8.endStep;
-        dcw = (float) patch.dcwEnv8.steps[std::clamp (sustainStep, 0, 7)].level;
-    }
-    else
-    {
-        const float startDcw = (float) patch.dcwValue;
-        const float endDcw = (float) patch.dcwEnd;
-        const float sustainEnv = (float) patch.dcwSustain / 99.0f;
-        dcw = startDcw + (endDcw - startDcw) * sustainEnv;
-    }
-
-    if (patch.useUpd933)
-    {
-        // Mix both lines, matching Voice::renderInto()'s uPD933 path.
-        Upd933Oscillator osc1, osc2;
-        osc1.setSampleRate (sr);
-        osc2.setSampleRate (sr);
-        osc1.reset (0.0);
-        osc2.reset (0.0);
-
-        const int wave1 = std::clamp (patch.line1.wave, 0, 7);
-        const int wave2 = std::clamp (patch.line2.wave, 0, 7);
-        const int win1 = std::clamp (patch.line1.window, 0, 7);
-        const int win2 = std::clamp (patch.line2.window, 0, 7);
-        const float dcwNorm = std::clamp (dcw / 99.0f, 0.0f, 1.0f);
-
-        for (int i = 0; i < numPoints; ++i)
-        {
-            const float l1 = osc1.process (freq, wave1, wave1, win1, dcwNorm);
-            const float l2 = osc2.process (freq, wave2, wave2, win2, dcwNorm);
-            points[(size_t) i] = l1 + l2;
-        }
-    }
-    else
-    {
-        PhaseDistortionOscillator osc;
-        osc.setSmoothing (1.0e6, sr);
-        osc.primeAmount (dcw);
-        osc.reset (0.0);
-        const auto wave = static_cast<PhaseDistortionOscillator::Wave> (
-            std::clamp (patch.line1.wave, 0, 2));
-
-        for (int i = 0; i < numPoints; ++i)
-            points[(size_t) i] = osc.process (freq, dcw, wave, 1.0f, sr);
-    }
+    labelArea = header;
+    waveformArea = area;
 }
 
 void WaveformDisplay::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-
-    // LCD-style background
     g.setColour (colours::lcd);
     g.fillRoundedRectangle (bounds, 3.0f);
     g.setColour (colours::panelDark);
     g.drawRoundedRectangle (bounds.reduced (0.5f), 3.0f, 1.0f);
 
-    auto area = getLocalBounds().reduced (6);
-    auto labelArea = area.removeFromTop (12);
+    const Patch& patch = preview.source;
+    juce::String label = patch.useUpd933 ? "uPD933 " : "MATH ";
 
-    const Patch patch = Parameters::readPatch (proc.parameters());
-    const bool use8StageDcw = patch.use8StageEnvelopes && patch.dcwEnv8.enabled;
-
-    // Split: left 45% = envelope, right 55% = waveform
-    const int splitX = area.getX() + (int) ((float) area.getWidth() * 0.45f);
-    auto envArea = area.withRight (splitX - 2);
-    auto waveArea = area.withLeft (splitX + 2);
-
-    // ---- Left: DCW envelope contour ----
+    if (view == WaveformView::mix)
     {
-        g.setColour (colours::lcd.withMultipliedAlpha (0.2f));
-        g.drawHorizontalLine (envArea.getCentreY(), (float) envArea.getX(), (float) envArea.getRight());
-        g.drawVerticalLine (envArea.getX(), (float) envArea.getY(), (float) envArea.getBottom());
+        label += "MIX " + lineSelectName (patch.lineSelect) + "  ";
+        bool hasLine = false;
 
-        if (use8StageDcw)
+        if (! preview.line1Muted)
         {
-            // Render the actual 8-stage Rate/Level envelope with selection.
-            Envelope8Renderer::draw (g, envArea, patch.dcwEnv8,
-                                     colours::lcdText.withMultipliedAlpha (0.7f),
-                                     colours::lcdText.withMultipliedAlpha (0.15f),
-                                     colours::accent, selectedStep);
-
-            g.setColour (colours::lcdText.withMultipliedAlpha (0.5f));
-            g.setFont (printedFont (7.0f, true));
-
-            juce::String envLabel = "DCW " + Envelope8Renderer::label (patch.dcwEnv8);
-            if (selectedStep >= 0 && selectedStep < 8)
-            {
-                envLabel += " [" + juce::String (selectedStep + 1) + ":R"
-                          + juce::String (patch.dcwEnv8.steps[selectedStep].rate)
-                          + " L" + juce::String (patch.dcwEnv8.steps[selectedStep].level) + "]";
-            }
-            g.drawText (envLabel, envArea.removeFromTop (10), juce::Justification::centredLeft, false);
+            label += "L1 " + previewWaveName (preview.line1Wave, patch.useUpd933)
+                  + " DCW:" + dcwText (preview.line1Dcw);
+            hasLine = true;
         }
-        else
+
+        if (! preview.line2Muted)
         {
-            if (! envelopePoints.empty())
-            {
-                juce::Path path;
-                const float w = (float) envArea.getWidth();
-                const float h = (float) envArea.getHeight();
-
-                for (int i = 0; i < (int) envelopePoints.size(); ++i)
-                {
-                    const float x = (float) envArea.getX() + w * (float) i / (float) (envelopePoints.size() - 1);
-                    // DCW 0 at bottom, DCW 99 at top
-                    const float y = (float) envArea.getBottom() - envelopePoints[(size_t) i] * h * 0.9f - h * 0.05f;
-
-                    if (i == 0)
-                        path.startNewSubPath (x, y);
-                    else
-                        path.lineTo (x, y);
-                }
-
-                // Fill under the envelope curve
-                juce::Path fillPath = path;
-                fillPath.lineTo ((float) envArea.getRight(), (float) envArea.getBottom());
-                fillPath.lineTo ((float) envArea.getX(), (float) envArea.getBottom());
-                fillPath.closeSubPath();
-                g.setColour (colours::lcdText.withMultipliedAlpha (0.15f));
-                g.fillPath (fillPath);
-
-                g.setColour (colours::lcdText.withMultipliedAlpha (0.7f));
-                g.strokePath (path, juce::PathStrokeType (1.0f));
-            }
-
-            // Label
-            g.setColour (colours::lcdText.withMultipliedAlpha (0.5f));
-            g.setFont (printedFont (7.0f, true));
-            g.drawText ("DCW ENV", envArea.removeFromTop (10), juce::Justification::centredLeft, false);
+            if (hasLine)
+                label += "  ";
+            label += "L2 " + previewWaveName (preview.line2Wave, patch.useUpd933,
+                                              ! patch.useUpd933)
+                  + " DCW:" + dcwText (preview.line2Dcw);
+            hasLine = true;
         }
+
+        if (! hasLine)
+            label += "NO LINES";
+    }
+    else
+    {
+        const bool line2 = view == WaveformView::line2;
+        const int wave = line2 ? preview.line2Wave : preview.line1Wave;
+        const float dcw = line2 ? preview.line2Dcw : preview.line1Dcw;
+        const bool muted = line2 ? preview.line2Muted : preview.line1Muted;
+
+        label += line2 ? "L2 " : "L1 ";
+        label += previewWaveName (wave, patch.useUpd933, line2 && ! patch.useUpd933)
+              + " DCW:" + dcwText (dcw);
+        if (line2 && preview.line2UsesLine1)
+            label += "  SHARED L1";
+        if (muted)
+            label += "  MUTED";
     }
 
-    // ---- Right: waveform at current DCW ----
-    {
-        g.setColour (colours::lcd.withMultipliedAlpha (0.2f));
-        g.drawHorizontalLine (waveArea.getCentreY(), (float) waveArea.getX(), (float) waveArea.getRight());
-
-        if (! points.empty())
-        {
-            juce::Path path;
-            const float w = (float) waveArea.getWidth();
-            const float h = (float) waveArea.getHeight();
-            const float centreY = (float) waveArea.getCentreY();
-
-            float peak = 0.001f;
-            for (float p : points)
-                peak = std::max (peak, std::abs (p));
-
-            const float scale = 0.45f * h / peak;
-
-            for (int i = 0; i < (int) points.size(); ++i)
-            {
-                const float x = (float) waveArea.getX() + w * (float) i / (float) (points.size() - 1);
-                const float y = centreY - points[(size_t) i] * scale;
-
-                if (i == 0)
-                    path.startNewSubPath (x, y);
-                else
-                    path.lineTo (x, y);
-            }
-
-            g.setColour (colours::lcdText);
-            g.strokePath (path, juce::PathStrokeType (1.4f));
-        }
-    }
-
-    // ---- Label ----
-    g.setColour (colours::lcdText.withMultipliedAlpha (0.85f));
+    g.setColour (colours::lcdText.withMultipliedAlpha (colours::lcdSecondaryInkAlpha));
     g.setFont (printedFont (8.0f, true));
-
-    // Show the sustain-level DCW that the waveform is rendered at.
-    float sustainDcw = 0.0f;
-    if (use8StageDcw)
-    {
-        const int ss = patch.dcwEnv8.sustainStep >= 0
-            ? patch.dcwEnv8.sustainStep : patch.dcwEnv8.endStep;
-        sustainDcw = (float) patch.dcwEnv8.steps[std::clamp (ss, 0, 7)].level;
-    }
-    else
-    {
-        sustainDcw = (float) patch.dcwValue
-            + ((float) patch.dcwEnd - (float) patch.dcwValue) * ((float) patch.dcwSustain / 99.0f);
-    }
-
-    juce::String label;
-    if (patch.useUpd933)
-    {
-        label = juce::String ("uPD933 ")
-              + Upd933Oscillator::waveName (patch.line1.wave)
-              + " DCW:" + juce::String ((int) std::lround (sustainDcw));
-        if (use8StageDcw)
-            label += " " + Envelope8Renderer::label (patch.dcwEnv8);
-    }
-    else
-    {
-        const char* mathNames[] = { "SAW", "SQR", "PUL" };
-        label = juce::String ("MATH ")
-              + mathNames[std::clamp (patch.line1.wave, 0, 2)]
-              + " DCW:" + juce::String ((int) std::lround (sustainDcw));
-    }
-
     g.drawText (label, labelArea, juce::Justification::centredLeft, false);
+
+    if (waveformArea.getWidth() <= 0 || waveformArea.getHeight() <= 0 || preview.points.empty())
+        return;
+
+    g.setColour (colours::lcd.withMultipliedAlpha (0.2f));
+    g.drawHorizontalLine (waveformArea.getCentreY(), (float) waveformArea.getX(),
+                          (float) waveformArea.getRight());
+
+    float peak = 0.001f;
+    for (const float point : preview.points)
+        peak = std::max (peak, std::abs (point));
+
+    const float width = (float) waveformArea.getWidth();
+    const float height = (float) waveformArea.getHeight();
+    const float centreY = (float) waveformArea.getCentreY();
+    const float scale = 0.45f * height / peak;
+    juce::Path path;
+
+    for (size_t i = 0; i < preview.points.size(); ++i)
+    {
+        const float x = waveformArea.getX() + width * (float) i / (float) (preview.points.size() - 1);
+        const float y = centreY - preview.points[i] * scale;
+        if (i == 0)
+            path.startNewSubPath (x, y);
+        else
+            path.lineTo (x, y);
+    }
+
+    g.setColour (colours::lcdTrace);
+    g.strokePath (path, juce::PathStrokeType (1.4f));
 }
 
 } // namespace cz101

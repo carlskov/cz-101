@@ -1,7 +1,8 @@
-# CZ-101 Reference Materials for Phase E (Verification)
+# CZ-101 Reference Materials
 
 Collected 2026-12-23. Sources and contents for verifying the plugin against
-real CZ-101 hardware behavior.
+real CZ-101 hardware behavior. These are reference inputs, not current plugin
+status; see [`docs/HANDOFF.md`](../HANDOFF.md) for the current state.
 
 ## Directory Structure
 
@@ -31,10 +32,15 @@ docs/reference/
 │   │   ├── Preset02 [Trumpet].syx    — Named presets (different data from Internal files)
 │   │   ├── Preset03 [Violin].syx
 │   │   ├── Preset10 [Vibraphone].syx
+│   │   ├── Preset11 [Crispy Xylophone].syx
 │   │   └── DUMPREQ.syx               — Dump request message
 │   └── CZ-230S/                      — 99 presets compatible with CZ-101
 │       ├── presets/*.syx             — Individual patch files
-│       └── CZ230S-*.syx              — Bank files (16 patches each)
+│       ├── CZ230S-00-15.syx, CZ230S-16-31.syx, CZ230S-31-47.syx,
+│       │   CZ230S-48-63.syx, CZ230S-64-79.syx, CZ230S-80-95.syx
+│       │       (4224 bytes / 16 patches each; filenames preserved as downloaded)
+│       ├── CZ230S-96-99.syx          (1056 bytes / 4 patches)
+│       └── CZ230Sindex.txt           — Bank index
 ├── sysex-format/
 │   ├── sysex.md                      — Complete MIDI/sysex specification
 │   │                                    (from youngmonkey via ajwills72/cz101)
@@ -44,6 +50,9 @@ docs/reference/
 ├── upd933_tables.cpp                 — Table generation code
 └── upd933_cosine.hex                 — The 2048-entry cosine table
 ```
+
+The downloaded `CZ230S-31-47.syx` filename overlaps the preceding `16-31` range
+at patch 31; the filename is preserved unchanged.
 
 ## CZ-101 Memory Banks (from official sysex spec)
 
@@ -62,18 +71,14 @@ This file is `BINCLUDE`d directly into the firmware ROM at `patch_rom_preset_600
 ## Sysex Patch Format (264 bytes)
 
 ```
-Offset  Size  Description
-0x00    1     0xF0 — Sysex start
-0x01    1     0x44 — Casio manufacturer ID
-0x02    2     0x00 0x00 — Channel / device
-0x04    1     0x70 — Model ID (CZ-101)
-0x05    1     0x20 — Command (patch dump)
-0x06    2     0x60 0x03 — Format identifier
-0x08    ~254  Patch data (see sysex-format/sysex.md for byte map)
-0x106   1     0xF7 — Sysex end
+Offset         Size  Description
+0x00-0x06      7     Header: F0 44 00 00 70 20 60
+0x07-0x106   256     256 nibbles encoding 128 patch bytes, low nibble first
+0x107          1     0xF7 — Sysex end
 ```
 
-See `sysex-format/sysex.md` for the complete byte-by-byte parameter layout.
+Total: 7 + 256 + 1 = 264 bytes. See `sysex-format/sysex.md` for the parameter
+layout after nibble decoding, and `src/SysexParser.h` for the plugin's patch map.
 
 ## Key Technical Facts (from manuals)
 
@@ -85,12 +90,21 @@ See `sysex-format/sysex.md` for the complete byte-by-byte parameter layout.
 - DCW env LEVEL 99 = selected waveform, 00 = pure sine
 - Sustain and end points assignable to any stage
 
-### Waveforms
+### Waveforms (manual front-panel names)
 - 8 base waveforms: SAW, SQUARE, PULSE, DOUBLE SINE, SAW/PULSE,
   RESONANCE I/II/III
-- 8 window functions combine with first 5 waves (64 combinations)
+- 8 window functions; valid waveform/window combinations are restricted by
+  hardware rules rather than forming an unrestricted 64-combination matrix
 - Resonance waves (6-8) cannot be combined with all windows
 - All derived from a single 2048-entry cosine table via phase warping
+
+### Plugin raw chip cases
+
+The plugin UI exposes the raw uPD933 transfer-function cases, not the manual's
+front-panel names above: 0=SAW, 1=SQR, 2=PLS, 3=`---` (silent, undocumented),
+4=DBL (double sine), 5=S/P (saw/pulse), 6=RES (resonance), and 7=DBL-P (double
+pulse, undocumented). All 8 chip windows are exposed; front-panel combination
+rules are not fully enforced.
 
 ### Controls (front panel)
 - VIBRATO: WAVE 1-4, DELAY 0-99, RATE 0-99, DEPTH 0-99
@@ -120,6 +134,8 @@ These cannot be downloaded directly but are useful for AB comparison:
 
 ## Online Resources
 
+- **Casio CZ App overview** — Official Casio description of the four line-output
+  types and two-DCO detuning: https://web.casio.com/app/en/cz/
 - **madtheory.com** — In-depth CZ technology article by Tomás Mulcahy
   http://madtheory.com/site/?p=320
 - **kasploosh.com/cz** — Sampled base waveforms (paid), sysex tools
@@ -138,5 +154,6 @@ These cannot be downloaded directly but are useful for AB comparison:
 2. **Manuals**: Cross-reference envelope times, waveform shapes, control ranges
 3. **uPD933 model**: Already integrated as the uPD933 oscillator mode
 4. **YouTube videos**: AB listening comparison (manual process)
-5. **MAME**: Could be installed and used to render reference audio from
-   the emulated hardware (requires ROM files, not included)
+5. **MAME**: The reproducible all-16 capture/render/compare workflow is in
+   [`tools/mame/README.md`](../../tools/mame/README.md) (requires external
+   MAME 0.285 and ROM files).

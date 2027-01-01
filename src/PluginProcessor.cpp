@@ -4,11 +4,11 @@
 
 namespace cz101
 {
-CZ101Processor::CZ101Processor()
+CZ101Processor::CZ101Processor (juce::File userPresetDirectory)
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parametersState (*this),
       apvts (parametersState.state()),
-      presetManager (apvts),
+      presetManager (apvts, userPresetDirectory),
       patchSnapshot (Patch {})
 {
     engine.setPatch (Parameters::readPatch (apvts));
@@ -32,6 +32,43 @@ CZ101Processor::~CZ101Processor()
                             "dcw_release", "dcw_end",
                             "pitch_env", "pitch_env_dir", "pitch_env_rate" })
         apvts.removeParameterListener (id, this);
+}
+
+void CZ101Processor::setEnvelopeMode (bool use8Stage)
+{
+    auto env8 = apvts.state.getChildWithName ("env8");
+
+    if (! env8.isValid())
+    {
+        Patch patch = Parameters::readPatch (apvts);
+        patch.use8StageEnvelopes = use8Stage;
+        Parameters::writeEnvelope8 (apvts, patch);
+        env8 = apvts.state.getChildWithName ("env8");
+    }
+
+    if (! env8.isValid())
+        return;
+
+    env8.setProperty ("use8Stage", use8Stage, nullptr);
+
+    // An explicit return to hardware mode restores all six envelopes. The
+    // older per-target ADSR override remains available to legacy sessions and
+    // host automation, but must not make the toggle appear broken.
+    if (use8Stage)
+    {
+        for (const char* name : { "dca", "dcw", "dco", "dca2", "dcw2", "dco2" })
+        {
+            auto node = env8.getChildWithName (name);
+            if (node.isValid())
+                node.setProperty ("enabled", true, nullptr);
+        }
+    }
+}
+
+bool CZ101Processor::is8StageEnvelopeMode() const
+{
+    const auto env8 = apvts.state.getChildWithName ("env8");
+    return env8.isValid() && (bool) env8.getProperty ("use8Stage", false);
 }
 
 void CZ101Processor::parameterChanged (const juce::String& parameterID, float newValue)
@@ -89,9 +126,9 @@ void CZ101Processor::panic()
     keyboardState.allNotesOff (0);
 }
 
-void CZ101Processor::prepareToPlay (double sampleRate, int)
+void CZ101Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    currentSampleRate = sampleRate;
+    setRateAndBufferSizeDetails (sampleRate, samplesPerBlock);
     engine.prepare (sampleRate);
 }
 
@@ -183,17 +220,15 @@ juce::AudioProcessorEditor* CZ101Processor::createEditor()
 
 void CZ101Processor::setCurrentProgram (int index)
 {
+    // A program load replaces the patch; it is not a live panel edit. Cut the
+    // old voices so held notes and release tails cannot inherit the new patch.
+    panic();
     presetManager.loadProgram (index);
 }
 
 const juce::String CZ101Processor::getProgramName (int index)
 {
-    const auto& programs = PresetManager::factoryPrograms();
-
-    if (programs.empty())
-        return {};
-
-    return programs[(size_t) juce::jlimit (0, (int) programs.size() - 1, index)].name;
+    return presetManager.getProgramName (index);
 }
 
 void CZ101Processor::getStateInformation (juce::MemoryBlock& destData)
@@ -207,6 +242,9 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            // Session/host preset restoration is also a wholesale patch load.
+            panic();
+
             // Guard: replaceState changes all parameter values at once,
             // which would trigger parameterChanged and auto-disable env8.
             // Set the guard on the incoming state so it survives the replace.
@@ -280,6 +318,9 @@ void CZ101Processor::setStateInformation (const void* data, int sizeInBytes)
             }
 
             apvts.state.removeProperty ("isLoadingPreset", nullptr);
+            // The state already contains the sound; only restore the selector
+            // identity, without loading the preset a second time.
+            presetManager.syncCurrentProgramFromState();
         }
 }
 

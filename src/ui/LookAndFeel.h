@@ -4,10 +4,10 @@
 
 namespace cz101
 {
-/** CZ-101 palette: charcoal body, red buttons, green LCD, white printing.
+/** CZ-101 palette: charcoal body, Casio blue buttons, green LCD, white printing.
 
-    Matches the 1984 hardware: dark grey body, signature red function buttons,
-    green monochrome LCD, white legends. The data slider and value bars are red.
+    Dark grey body, blue function buttons and spot colors, bright yellow-green
+    LCD lettering, green traces, and white legends. Data sliders/value bars use blue.
 */
 namespace colours
 {
@@ -15,11 +15,14 @@ namespace colours
     inline const juce::Colour panel     { 0xff2e2e32 };  // dark grey faceplate
     inline const juce::Colour panelDark { 0xff1a1a1c };  // deep shadow / borders
     inline const juce::Colour printing  { 0xffe8e8e8 };  // cool white legends
-    inline const juce::Colour accent    { 0xffc82828 };  // CZ signature red
-    inline const juce::Colour accentDim { 0xff7a1818 };  // dark red (shadows/outlines)
+    inline const juce::Colour accent    { 0xff2468a8 };  // Casio blue spot color
+    inline const juce::Colour accentDim { 0xff173b63 };  // dark blue (shadows/outlines)
     inline const juce::Colour lcd       { 0xff0e1a10 };  // LCD off: dark green-grey
-    inline const juce::Colour lcdText   { 0xff70d890 };  // LCD on: medium green
-    inline const juce::Colour buttonFace{ 0xffb02424 };  // red function buttons
+    inline const juce::Colour lcdText   { 0xffc0f760 };  // bright Casio yellow-green lettering
+    inline const juce::Colour lcdTrace  { 0xff70d890 };  // original green for traces/fills
+    inline constexpr float lcdSecondaryInkAlpha = 0.95f;
+    inline constexpr float lcdSmallInkAlpha = 0.90f;
+    inline const juce::Colour buttonFace{ 0xff1f4e79 };  // blue function buttons
     inline const juce::Colour buttonDark{ 0xff2a2a2e };  // dark grey keys (numeric, transport)
 }
 

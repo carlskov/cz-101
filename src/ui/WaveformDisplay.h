@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "dsp/Patch.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -8,71 +9,72 @@
 
 namespace cz101
 {
-/** Shows the DCW envelope shape (left) and the resulting waveform (right).
+enum class WaveformView
+{
+    line1,
+    line2,
+    mix
+};
 
-    Left half:  DCW envelope contour over time — attack/decay/sustain/release
-                shape showing how the phase distortion amount evolves from
-                dcwValue toward dcwEnd. Matches the DSP's timing constants
-                and easing curves exactly. Release curves toward dcwEnd.
-    Right half: One cycle of the mixed waveform (line1 + line2) at the
-                sustain-level DCW amount, so tweaking dcwValue, dcwEnd, or
-                dcwSustain visibly changes the displayed waveform.
+/** Sample data and effective line metadata for the static waveform preview. */
+struct WaveformPreviewData
+{
+    Patch source;
+    std::vector<float> points;
+    float line1Dcw = 0.0f;
+    float line2Dcw = 0.0f;
+    int line1Wave = 0;
+    int line2Wave = 0;                 // -1 selects the MATH carrier label
+    bool line1Muted = false;           // patch routing, not solo-view visibility
+    bool line2Muted = false;
+    bool line2UsesLine1 = false;
+};
 
-    Updates in real-time as the user tweaks any DCW-related parameter:
-    dcwValue, dcwAttack, dcwDecay, dcwSustain, dcwRelease, dcwEnd,
-    dcwKeyFollow, waveform, window, or oscillator mode.
+/** Renders the first cycle at each line's effective held DCW. Env8 uses a
+    sustain only before END; END applies the hardware override and resonance
+    clamp, with firmware UI->stored quantization. Legacy uses its sustain formula.
 
-    When 8-stage DCW is active, the left (envelope) pane is interactive:
-    click to select, drag to edit rate/level, scroll to fine-tune,
-    right-click to toggle sustain, shift+click to set end step.
+    L1/L2 are solo inspection views, even when patch routing mutes that line.
+    MIX follows lineSelect muting and 1+1' sharing. Legacy or disabled line-2
+    envelopes fall back to line 1's DCW, matching Voice's amount2 fallback.
+
+    Fixed-pitch oscillator-only preview: key follow, the odd alternation cycle,
+    DCA/DCO, detune, modulation, chorus and output are not rendered. Paint
+    normalizes each view to its own peak, so absolute levels are not comparable.
 */
+WaveformPreviewData renderWaveformPreview (const Patch& patch, WaveformView view,
+                                           int numPoints = 256);
+
+/** Full-width waveform inspector. Envelope visualization and editing remain in
+    Envelope8Editor; this component only previews the resulting oscillator shape. */
 class WaveformDisplay : public juce::Component,
                         private juce::Timer
 {
 public:
     explicit WaveformDisplay (CZ101Processor& processor);
 
+    void setView (WaveformView newView);
+    WaveformView getView() const noexcept { return view; }
+
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void resized() override;
 
 private:
     void timerCallback() override;
-    void renderWaveform();
-    void renderEnvelope();
-    juce::Rectangle<int> getEnvelopeArea() const;
+    void visibilityChanged() override;
+    void refreshPreview();
 
     CZ101Processor& proc;
-    std::vector<float> points;       // waveform cycle data
-    std::vector<float> envelopePoints; // envelope contour data
+    WaveformView view = WaveformView::mix;
+    WaveformPreviewData preview;
 
-    // 8-stage editor state (for DCW envelope, left pane)
-    int selectedStep = -1;
-    bool isDragging = false;
-    juce::Point<float> dragStartPos;
-    int dragStartRate = 0;
-    int dragStartLevel = 0;
-
-    // Cache key: re-render only when relevant parameters change
-    int lastWave = -1;
-    int lastWave2 = -1;
-    int lastDcw = -1;
-    int lastDcwAttack = -1;
-    int lastDcwDecay = -1;
-    int lastDcwSustain = -1;
-    int lastDcwRelease = -1;
-    int lastDcwEnd = -1;
-    int lastDcwKeyFollow = -1;
-    int lastWindow = -1;
-    int lastWindow2 = -1;
-    int lastMode = -1;
-    int lastDcwEnv8Hash = -1;
-    bool lastDcwEnv8Active = false;
+    juce::ToggleButton line1Button { "L1" };
+    juce::ToggleButton line2Button { "L2" };
+    juce::ToggleButton mixButton { "MIX" };
+    juce::Rectangle<int> labelArea;
+    juce::Rectangle<int> waveformArea;
 
     static constexpr int numPoints = 256;
-    static constexpr int numEnvPoints = 128;
 };
 
 } // namespace cz101

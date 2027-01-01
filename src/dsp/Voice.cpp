@@ -56,6 +56,8 @@ void Voice::prepare (double newSampleRate) noexcept
 
 void Voice::setPatch (const Patch& newPatch) noexcept
 {
+    const bool wasActive = isActive();
+    const bool modeChanged = patch.use8StageEnvelopes != newPatch.use8StageEnvelopes;
     patch = newPatch;
 
     // 1+1' line select: the hardware gives BOTH chip voices line-1 params
@@ -115,6 +117,65 @@ void Voice::setPatch (const Patch& newPatch) noexcept
         if (patch.dcwEnv8Line2.enabled) loadEnv (dcw8Line2, EnvelopeGenerator8::Kind::DCW, patch.dcwEnv8Line2, reso2);
         if (patch.dcoEnv8Line2.enabled) loadEnv (dco8Line2, EnvelopeGenerator8::Kind::DCO, patch.dcoEnv8Line2, reso2);
     }
+
+    // A mode switch changes which generator owns a live voice. Start the new
+    // path explicitly; otherwise an ADSR generator that has never been started
+    // (or an env8 generator left idle) makes the voice disappear. This is a
+    // transition only: ordinary patch edits and note-on keep their existing
+    // behavior. Released voices are released again on the new path below.
+    if (modeChanged && (wasActive || held))
+    {
+        if (patch.use8StageEnvelopes)
+        {
+            if (patch.dcaEnv8.enabled)
+            {
+                dca8.setKeyFollowNote (note);
+                dca8.start();
+            }
+            else
+                dca.start();
+
+            if (patch.dcwEnv8.enabled)
+            {
+                dcw8.setKeyFollowNote (note);
+                dcw8.start();
+            }
+            else
+                dcw.start();
+
+            if (patch.dcoEnv8.enabled) dco8.start();
+            if (patch.dcaEnv8Line2.enabled)
+            {
+                dca8Line2.setKeyFollowNote (note);
+                dca8Line2.start();
+            }
+            if (patch.dcwEnv8Line2.enabled)
+            {
+                dcw8Line2.setKeyFollowNote (note);
+                dcw8Line2.start();
+            }
+            if (patch.dcoEnv8Line2.enabled) dco8Line2.start();
+        }
+        else
+        {
+            const double keyScale = std::pow (2.0, (double) (60 - note) / 36.0
+                                              * (double) patch.dcaKeyFollow / 9.0);
+            dca.setKeyScaling (keyScale);
+            dca.setAttackPeakFraction (1.0f);
+            dca.start();
+            dcw.setKeyScaling (1.0);
+            dcw.setAttackPeakFraction (1.0f);
+            dcw.start();
+        }
+
+        pitchEnvProgress = 0.0;
+        pitchEnvDuration = patch.pitchEnv > 0
+            ? EnvelopeGenerator::secondsForTime ((float) patch.pitchEnvRate, 0.004, 1.2)
+            : 0.0;
+
+        if (! held)
+            release();
+    }
 }
 
 void Voice::start (int midiNote, float velocity, uint64_t order,
@@ -123,6 +184,17 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
     note = std::clamp (midiNote, 0, 127);
     startOrder = order;
     held = true;
+
+    // A reused voice must not carry a frozen envelope from its previous note
+    // or from a path that was disabled by a live patch edit.
+    dca.reset();
+    dcw.reset();
+    dca8.reset();
+    dcw8.reset();
+    dco8.reset();
+    dca8Line2.reset();
+    dcw8Line2.reset();
+    dco8Line2.reset();
 
     // Hardware zeroes the uPD933 phase counters on note-on (regs 98-9f),
     // so both oscillators start at phase 0.
@@ -152,37 +224,52 @@ void Voice::start (int midiNote, float velocity, uint64_t order,
     const float velDepth = (float) patch.dcaVelocity / 3.0f;
     gain = 1.0f - velDepth + velDepth * vel;
 
-    // Hardware key follow: computed once per note-on from the patch's KF
-    // scale bytes and the firmware's scaling curve (DCA rate offset,
-    // DCW level offset). Replaces the old duration-multiplier approximation.
-    if (patch.use8StageEnvelopes && patch.dcaEnv8.enabled)
+    // Start the same per-target path that renderInto() selects. The master
+    // env8 switch and each target's enabled flag are independent in legacy
+    // sessions and after an ADSR-tweak auto-disable.
+    const bool use8Stage = patch.use8StageEnvelopes;
+
+    if (use8Stage && patch.dcaEnv8.enabled)
     {
         dca8.setKeyFollowNote (note);
         dca8.start();
-        if (patch.dcwEnv8.enabled) { dcw8.setKeyFollowNote (note); dcw8.start(); }
-        if (patch.dcoEnv8.enabled) dco8.start();
-
-        // Line 2 envelopes (independent from line 1 on hardware).
-        if (patch.dcaEnv8Line2.enabled)
-        {
-            dca8Line2.setKeyFollowNote (note);
-            dca8Line2.start();
-        }
-        if (patch.dcwEnv8Line2.enabled) { dcw8Line2.setKeyFollowNote (note); dcw8Line2.start(); }
-        if (patch.dcoEnv8Line2.enabled) dco8Line2.start();
     }
     else
     {
-        // ADSR fallback path keeps the old key-scaling approximation.
+        // ADSR fallback keeps the old key-scaling approximation.
         const double keyScale = std::pow (2.0, (double) (60 - note) / 36.0 * (double) patch.dcaKeyFollow / 9.0);
         dca.setKeyScaling (keyScale);
         dca.setAttackPeakFraction (1.0f);
         dca.start();
+    }
 
+    if (use8Stage && patch.dcwEnv8.enabled)
+    {
+        dcw8.setKeyFollowNote (note);
+        dcw8.start();
+    }
+    else
+    {
         dcw.setKeyScaling (1.0);
         dcw.setAttackPeakFraction (1.0f);
         dcw.start();
     }
+
+    if (use8Stage && patch.dcoEnv8.enabled) dco8.start();
+
+    // Line 2 envelopes are independent when their env8 path is enabled;
+    // otherwise rendering shares line 1's ADSR/DCW/DCO value.
+    if (use8Stage && patch.dcaEnv8Line2.enabled)
+    {
+        dca8Line2.setKeyFollowNote (note);
+        dca8Line2.start();
+    }
+    if (use8Stage && patch.dcwEnv8Line2.enabled)
+    {
+        dcw8Line2.setKeyFollowNote (note);
+        dcw8Line2.start();
+    }
+    if (use8Stage && patch.dcoEnv8Line2.enabled) dco8Line2.start();
 
     const float startDcw = pitchmath::dcwForNote (patch.dcwValue, patch.dcwKeyFollow, note);
     osc1.primeAmount (startDcw);
@@ -202,20 +289,17 @@ void Voice::release() noexcept
 {
     held = false;
 
-    if (patch.use8StageEnvelopes)
-    {
-        if (patch.dcaEnv8.enabled) dca8.release();
-        if (patch.dcwEnv8.enabled) dcw8.release();
-        if (patch.dcoEnv8.enabled) dco8.release();
-        if (patch.dcaEnv8Line2.enabled) dca8Line2.release();
-        if (patch.dcwEnv8Line2.enabled) dcw8Line2.release();
-        if (patch.dcoEnv8Line2.enabled) dco8Line2.release();
-    }
-    else
-    {
-        dca.release ((float) patch.dcaRelease);
-        dcw.release ((float) patch.dcwRelease);
-    }
+    // Release every path, not only the currently selected one. Live envelope
+    // flag changes can leave the previous path active; inactive generators
+    // ignore this call, while a frozen one receives its note-off exactly once.
+    dca.release ((float) patch.dcaRelease);
+    dcw.release ((float) patch.dcwRelease);
+    dca8.release();
+    dcw8.release();
+    dco8.release();
+    dca8Line2.release();
+    dcw8Line2.release();
+    dco8Line2.release();
 }
 
 void Voice::kill() noexcept
@@ -412,8 +496,8 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
         };
 
         // Pitch modulation, latched every 8 samples like the chip
-        // (m_sample_count & 7): source = partner output, or noise
-        // (0 / +32 semitones) when the source bit is set.
+        // (m_sample_count & 7): source = partner output, or noise. Noise depth
+        // uses the slider curve below; 99 preserves the hardware's +32 semitones.
         auto updatePm = [&] (float partnerSample)
         {
             if ((mod & 0x10) == 0)
@@ -425,7 +509,7 @@ void Voice::renderInto (float& outMono, float vibratoSemitones) noexcept
             {
                 pmCounter = 8;
                 pmSemitones = (mod & 0x08) != 0
-                    ? (noise.next() > 0.0f ? 32.0f : 0.0f)
+                    ? (noise.next() > 0.0f ? 32.0f * noiseLevel : 0.0f)
                     : partnerSample * kPmGain;
             }
         };

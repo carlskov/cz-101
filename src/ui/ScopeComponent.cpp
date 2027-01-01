@@ -75,10 +75,10 @@ void ScopeComponent::paint (juce::Graphics& g)
         g.drawHorizontalLine (y, (float) area.getX(), (float) area.getRight());
     }
 
-    g.setColour (colours::lcdText);
+    g.setColour (colours::lcdTrace);
     g.strokePath (path, juce::PathStrokeType (1.4f));
 
-    g.setColour (colours::lcdText.withMultipliedAlpha (0.85f));
+    g.setColour (colours::lcdText.withMultipliedAlpha (colours::lcdSecondaryInkAlpha));
     g.setFont (printedFont (10.0f, true));
     g.drawText ("VOICES " + juce::String (activeVoices) + "/8", textArea.removeFromTop (16),
                 juce::Justification::centredRight, false);

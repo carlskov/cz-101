@@ -77,7 +77,7 @@ private:
     double sampleRate = 48000.0;
     float masterLevel = 0.5f;
     float smoothedMaster = 0.5f;
-    float smoothedMusic = 0.05f;
+    float smoothedMusic = 1.0f;
     bool rawMode = false;
     uint64_t noteCounter = 0;
     uint64_t lastTriggered = 0;

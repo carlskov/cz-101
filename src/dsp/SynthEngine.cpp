@@ -38,6 +38,9 @@ void SynthEngine::prepare (double newSampleRate) noexcept
     vibratoLfo.setPatch (patch.vibratoDelay, patch.vibratoRate,
                          patch.vibrato, patch.vibratoWave);
     dcAvg = 0.0f;
+    smoothedMaster = masterLevel;
+    smoothedMusic = 1.0f;
+    status = Status {};
 }
 
 void SynthEngine::reset() noexcept
@@ -49,7 +52,9 @@ void SynthEngine::reset() noexcept
     vibratoLfo.reset();
     noteCounter = 0;
     lastTriggered = 0;
-    smoothedMusic = 0.0f;
+    dcAvg = 0.0f;
+    smoothedMaster = masterLevel;
+    smoothedMusic = 1.0f;
     status = Status {};
 }
 
@@ -63,8 +68,10 @@ void SynthEngine::setPatch (const Patch& newPatch) noexcept
     // matching the hardware's continuous panel scanning.
     for (auto& v : voices)
     {
-        if (v.isActive())
+        if (v.isActive() || v.isHeld())
         {
+            // isHeld() also covers a voice whose old envelope has just become
+            // idle during an ADSR/8-stage transition, so it can be recovered.
             v.setPatch (newPatch);
             v.setPitchBend (pitchBendSemitones);
         }
@@ -153,14 +160,14 @@ void SynthEngine::noteOn (int midiNote, float velocity) noexcept
 void SynthEngine::noteOff (int midiNote) noexcept
 {
     for (auto& v : voices)
-        if (v.isActive() && v.isHeld() && v.getNote() == midiNote)
+        if (v.isHeld() && v.getNote() == midiNote)
             v.release();
 }
 
 void SynthEngine::allNotesOff() noexcept
 {
     for (auto& v : voices)
-        if (v.isActive())
+        if (v.isActive() || v.isHeld())
             v.release();
 }
 
@@ -171,6 +178,9 @@ void SynthEngine::panic() noexcept
 
     chorus.reset();
     dcAvg = 0.0f;
+    smoothedMaster = masterLevel;
+    smoothedMusic = 1.0f;
+    status = Status {};
 }
 
 void SynthEngine::renderSample (float& left, float& right) noexcept
@@ -225,10 +235,14 @@ void SynthEngine::renderSample (float& left, float& right) noexcept
     // fixed +12 dB before the polyphony compensation and safety limiter.
     const float madeUp = blocked * 4.0f;
 
-    // Loudness follows the polyphony: one note passes at unity and the gain
-    // falls smoothly as voices join, so an eight-note chord stays roughly as
-    // loud as a single note.
-    const float targetMusic = active > 0 ? 1.0f / (1.0f + 0.45f * (float) (active - 1)) : 0.0f;
+    // Loudness follows held polyphony: one note passes at unity and the gain
+    // falls smoothly as notes join. Release tails must not duck a new note;
+    // when nothing is held they retain their own active-count compensation.
+    // Silence is unity, so a gap cannot fade in the next note.
+    const int gainVoices = held > 0 ? held : active;
+    const float targetMusic = gainVoices > 0
+        ? 1.0f / (1.0f + 0.45f * (float) (gainVoices - 1))
+        : 1.0f;
     smoothedMusic += 0.03f * (targetMusic - smoothedMusic);
     const float music = madeUp * smoothedMusic;
 

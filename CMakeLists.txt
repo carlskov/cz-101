@@ -40,7 +40,8 @@ add_library(cz101_shared STATIC
     src/ui/LegendButton.cpp
     src/ui/ScopeComponent.cpp
     src/ui/WaveformDisplay.cpp
-    src/ui/DcaEnvelopeDisplay.cpp)
+    src/ui/DcaEnvelopeDisplay.cpp
+    src/ui/Envelope8Editor.cpp)
 target_include_directories(cz101_shared PUBLIC src)
 target_link_libraries(cz101_shared PUBLIC
     cz101_dsp
@@ -75,6 +76,13 @@ juce_generate_juce_header(CZ101)
 # Offline engine smoke test / demo renderer (no JUCE needed).
 add_executable(cz101_render tools/render.cpp)
 target_link_libraries(cz101_render PRIVATE cz101_dsp)
+
+# Render all 16 ROM presets at 40 kHz for the MAME comparison workflow.
+add_executable(cz101_mame_render
+    tools/mame/render_all16.cpp
+    src/SysexParser.cpp)
+target_link_libraries(cz101_mame_render PRIVATE cz101_dsp)
+target_compile_options(cz101_mame_render PRIVATE -Wall -Wextra)
 
 # Renders the editor to a PNG for UI checks without opening a window.
 add_executable(cz101_screenshot tools/screenshot.cpp)

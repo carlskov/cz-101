@@ -1,8 +1,11 @@
 # CZ-101 — repository state
 
-> **For current state, see `docs/HANDOFF.md`** (updated 2026-12-23, commit `9c7edaf`).
-> This document is a historical snapshot from 29 nov 2026 after the UI layout fix.
-> Many details below are outdated (test count, parameter count, preset count).
+> **ARCHIVED HISTORY — NOT CURRENT STATE (archived 2026-12-24).**
+> For current state, see `docs/HANDOFF.md` (working tree based on `36c7d28`).
+> This snapshot
+> from 29 Nov 2026 predates the uPD933 default, ROM factory presets, 8-stage
+> envelope work, detune/pitch-env fixes, line-level removal and preset cleanup.
+> Do not use its parameter, preset or test counts as current documentation.
 
 ## What this is
 

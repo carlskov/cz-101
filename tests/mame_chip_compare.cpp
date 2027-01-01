@@ -22,12 +22,11 @@
 //   so drift causes correlation loss. This is a harness limitation, not
 //   an oscillator bug — the window formulas themselves match exactly
 //   (verified by tests/upd933_mame_compare, 16,384 checks).
-// - Volume curve: MAME uses 8192^(i/511), ours uses 2^(vol-1). This is
-//   intentional — our curve is for the line-level extension knobs, not
-//   the DCA envelope path (which uses EnvelopeGenerator8 directly).
+// - DCA volume curve: verified by tests/upd933_mame_compare. The old per-line
+//   volumeCurve and non-hardware Line Level knobs have been removed.
 //
 // The authoritative verification is tests/upd933_mame_compare which
-// compares the mathematical formulas directly (182,783 checks, 0 errors).
+// compares the mathematical formulas directly (182,784 checks, 0 errors).
 
 #include "dsp/Upd933Oscillator.h"
 #include "../docs/reference/upd933_ref.h"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "Envelope8Renderer.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -38,6 +39,7 @@ public:
 private:
     void timerCallback() override;
     void renderEnvelope();
+    Envelope8Renderer::Options renderOptions() const noexcept;
 
     CZ101Processor& proc;
     std::vector<float> envelopePoints;
